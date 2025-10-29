@@ -3,6 +3,22 @@ import 'package:flutter/services.dart';
 import 'package:intl_phone_field/intl_phone_field.dart';
 import '../services/data_service.dart';
 
+// Color Constants for consistency
+class AppColors {
+  static const Color primary = Color(0xFF1565C0);
+  static const Color primaryDark = Color(0xFF0D47A1);
+  static const Color secondary = Color(0xFF42A5F5);
+  static const Color accent = Color(0xFF64B5F6);
+  static const Color background = Color(0xFFE8F4FD);
+  static const Color surface = Color(0xFFE1F4FD);
+  static const Color cardBorder = Color(0xFFB3E5FC);
+  static const Color textPrimary = Color(0xFF263238);
+  static const Color textSecondary = Color(0xFF546E7A);
+  static const Color error = Color(0xFFE53935);
+  static const Color success = Color(0xFF4CAF50);
+  static const Color warning = Color(0xFFFF9800);
+}
+
 // Custom formatter to convert text to uppercase
 class UpperCaseTextFormatter extends TextInputFormatter {
   @override
@@ -68,6 +84,7 @@ class _CountrySearchDialogState extends State<CountrySearchDialog> {
   Widget build(BuildContext context) {
     return Dialog(
       backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Container(
         width: MediaQuery.of(context).size.width * 0.9,
         height: MediaQuery.of(context).size.height * 0.8,
@@ -77,12 +94,16 @@ class _CountrySearchDialogState extends State<CountrySearchDialog> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
+                const Text(
                   'Select Country',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF212121)), // Charcoal Gray
+                  style: TextStyle(
+                    fontSize: 18, 
+                    fontWeight: FontWeight.bold, 
+                    color: AppColors.textPrimary
+                  ),
                 ),
                 IconButton(
-                  icon: Icon(Icons.close, color: Color(0xFF757575)), // Medium Gray
+                  icon: const Icon(Icons.close, color: AppColors.textSecondary),
                   onPressed: () => Navigator.pop(context),
                 ),
               ],
@@ -90,14 +111,25 @@ class _CountrySearchDialogState extends State<CountrySearchDialog> {
             const SizedBox(height: 16),
             TextField(
               controller: searchController,
-              style: TextStyle(color: Color(0xFF212121)), // Charcoal Gray text
+              style: const TextStyle(color: AppColors.textPrimary),
               decoration: InputDecoration(
                 hintText: 'Search countries...',
-                hintStyle: TextStyle(color: Color(0xFF757575)), // Medium Gray
-                prefixIcon: Icon(Icons.search, color: Colors.blue[900]),
+                hintStyle: const TextStyle(color: AppColors.textSecondary),
+                prefixIcon: const Icon(Icons.search, color: AppColors.primary),
                 filled: true,
                 fillColor: Colors.white,
-                border: const OutlineInputBorder(),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(color: AppColors.cardBorder),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(color: AppColors.cardBorder),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: AppColors.primary, width: 2),
+                ),
               ),
               onChanged: _filterCountries,
             ),
@@ -110,10 +142,13 @@ class _CountrySearchDialogState extends State<CountrySearchDialog> {
                   final isSelected = entry.value == widget.selectedCountry;
                   
                   return ListTile(
-                    title: Text('${entry.key} - ${entry.value}', 
-                        style: TextStyle(color: Color(0xFF212121))), // Charcoal Gray
-                    trailing: isSelected ? const Icon(Icons.check, color: Colors.green) : null,
-                    tileColor: isSelected ? Color(0xFFE3F2FD) : null, // Pastel Sky Blue for selection
+                    title: Text(
+                      '${entry.key} - ${entry.value}', 
+                      style: const TextStyle(color: AppColors.textPrimary)
+                    ),
+                    trailing: isSelected ? const Icon(Icons.check, color: AppColors.success) : null,
+                    tileColor: isSelected ? AppColors.surface : null,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     onTap: () {
                       widget.onCountrySelected(entry.value);
                       Navigator.pop(context);
@@ -594,7 +629,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Please fill the mandatory fields'),
-          backgroundColor: Colors.red,
+          backgroundColor: AppColors.error,
         ),
       );
       return;
@@ -605,7 +640,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Session error: Sales person information missing. Please logout and login again.'),
-          backgroundColor: Colors.red,
+          backgroundColor: AppColors.error,
         ),
       );
       return;
@@ -622,7 +657,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('This client already exists in the system'),
-          backgroundColor: Colors.orange,
+          backgroundColor: AppColors.warning,
           duration: Duration(seconds: 3),
         ),
       );
@@ -647,7 +682,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Invalid sales person ID. Please logout and login again.'),
-          backgroundColor: Colors.red,
+          backgroundColor: AppColors.error,
         ),
       );
       return;
@@ -727,7 +762,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(result['message'] ?? 'Client created successfully with PENDING status'),
-            backgroundColor: Colors.green,
+            backgroundColor: AppColors.success,
             duration: const Duration(seconds: 2),
           ),
         );
@@ -748,11 +783,11 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
       } else {
         // Error case
         String message = result['message'] ?? 'Failed to create client';
-        Color backgroundColor = Colors.red;
+        Color backgroundColor = AppColors.error;
 
         if (result['type'] == 'duplicate') {
           message = 'This client already exists in the system';
-          backgroundColor = Colors.orange;
+          backgroundColor = AppColors.warning;
           _setFieldError("Client_Name", "This client already exists");
         } else if (result['type'] == 'validation') {
           // Handle field-specific validation errors
@@ -768,7 +803,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
           }
         } else if (result['type'] == 'session_error' || result['type'] == 'backend_error') {
           message = result['message'] ?? 'Backend configuration error. Please contact system administrator.';
-          backgroundColor = Colors.red;
+          backgroundColor = AppColors.error;
           // For backend errors, suggest logout/login
           if (result['message']?.contains('logout') == true) {
             // Show logout option
@@ -777,15 +812,15 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
           }
         } else if (result['type'] == 'auth_error') {
           message = 'Session expired. Please login again.';
-          backgroundColor = Colors.red;
+          backgroundColor = AppColors.error;
           Navigator.pushReplacementNamed(context, '/login');
           return;
         } else if (result['type'] == 'timeout') {
           message = 'Request timeout. Please check your connection and try again.';
-          backgroundColor = Colors.orange;
+          backgroundColor = AppColors.warning;
         } else if (result['type'] == 'network') {
           message = 'Network connection error. Please check your internet connection.';
-          backgroundColor = Colors.red;
+          backgroundColor = AppColors.error;
         }
 
         ScaffoldMessenger.of(context).showSnackBar(
@@ -803,7 +838,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Network error: ${e.toString()}'),
-          backgroundColor: Colors.red,
+          backgroundColor: AppColors.error,
           duration: const Duration(seconds: 4),
         ),
       );
@@ -817,12 +852,14 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
       builder: (context) => AlertDialog(
         backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        content: Text('Backend configuration error. Please try logging out and logging back in.', 
-            style: TextStyle(color: Color(0xFF212121), fontSize: 16)), // Charcoal Gray
+        content: const Text(
+          'Backend configuration error. Please try logging out and logging back in.', 
+          style: TextStyle(color: AppColors.textPrimary, fontSize: 16)
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel', style: TextStyle(color: Color(0xFF546E7A))),
+            child: const Text('Cancel', style: TextStyle(color: AppColors.textSecondary)),
           ),
           ElevatedButton(
             onPressed: () async {
@@ -831,7 +868,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
               if (mounted) Navigator.pushReplacementNamed(context, '/login');
             },
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFE53935),
+              backgroundColor: AppColors.error,
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
@@ -851,14 +888,14 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         content: const Text(
           'Are you sure you want to logout?', 
-          style: TextStyle(color: Colors.black87, fontSize: 16)
+          style: TextStyle(color: AppColors.textPrimary, fontSize: 16)
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context), 
             child: const Text(
               'Cancel', 
-              style: TextStyle(color: Color(0xFF546E7A))
+              style: TextStyle(color: AppColors.textSecondary)
             )
           ),
           ElevatedButton(
@@ -868,7 +905,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
               if (mounted) Navigator.pushReplacementNamed(context, '/login');
             },
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFE53935),
+              backgroundColor: AppColors.error,
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8)
@@ -901,41 +938,55 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
     return fieldMapping[serverField.toLowerCase()] ?? '';
   }
 
-  InputDecoration _inputDecoration({required bool isError, String? label, String? errorText}) {
+  // Updated InputDecoration with curved edges like call entry
+  InputDecoration _inputDecoration({
+    required bool isError,
+    String? label,
+    String? errorText,
+    Widget? suffixIcon,
+  }) {
     return InputDecoration(
       labelText: label,
-      labelStyle: TextStyle(color: isError ? Colors.red : Color(0xFF757575), fontSize: 12), // Medium Gray
+      labelStyle: TextStyle(
+        color: isError ? AppColors.error : AppColors.textSecondary,
+        fontSize: 12
+      ),
       filled: true,
       fillColor: Colors.white,
-      border: const OutlineInputBorder(borderRadius: BorderRadius.zero),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: BorderSide(color: AppColors.textSecondary),
+      ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.zero,
+        borderRadius: BorderRadius.circular(8),
         borderSide: BorderSide(
-          color: isError ? Colors.red : Colors.grey.shade400,
+          color: isError ? AppColors.error : AppColors.textSecondary,
           width: isError ? 1.5 : 1
         ),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.zero,
+        borderRadius: BorderRadius.circular(8),
         borderSide: BorderSide(
-          color: isError ? Colors.red : Colors.blue[900]!, 
+          color: isError ? AppColors.error : AppColors.primary,
           width: 1.5
         ),
       ),
-      errorBorder: const OutlineInputBorder(
-        borderRadius: BorderRadius.zero,
-        borderSide: BorderSide(color: Colors.red, width: 1.5),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: const BorderSide(color: AppColors.error, width: 1.5),
       ),
-      focusedErrorBorder: const OutlineInputBorder(
-        borderRadius: BorderRadius.zero,
-        borderSide: BorderSide(color: Colors.red, width: 2),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: const BorderSide(color: AppColors.error, width: 2),
       ),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       errorText: errorText,
-      errorStyle: const TextStyle(color: Colors.red, fontSize: 11),
+      errorStyle: const TextStyle(color: AppColors.error, fontSize: 11),
+      suffixIcon: suffixIcon,
       isDense: true,
     );
   }
+
   Widget buildField(String key) {
     final Set<String> mandatoryFields = {
       "Client_Name",
@@ -956,11 +1007,11 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
           text: label,
           style: TextStyle(
             fontWeight: FontWeight.bold,
-            color: errorFields.contains(key) ? Colors.red : Color(0xFF212121), // Charcoal Gray
+            color: errorFields.contains(key) ? AppColors.error : AppColors.textPrimary,
             fontSize: 12,
           ),
           children: isMandatory
-              ? const [TextSpan(text: ' *', style: TextStyle(color: Colors.red))]
+              ? const [TextSpan(text: ' *', style: TextStyle(color: AppColors.error))]
               : [],
         ),
       );
@@ -983,13 +1034,14 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
               child: Container(
                 decoration: BoxDecoration(
                   border: Border.all(
-                    color: hasError ? Colors.red : Colors.grey.shade400,
+                    color: hasError ? AppColors.error : AppColors.textSecondary,
                     width: hasError ? 1.5 : 1,
                   ),
                   color: Colors.white,
+                  borderRadius: BorderRadius.circular(8),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -998,16 +1050,16 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
                           selectedCountry ?? 'Select Country',
                           style: TextStyle(
                             fontSize: 14,
-                            color: selectedCountry != null ? Color(0xFF212121) : Color(0xFF757575), // Charcoal Gray or Medium Gray
+                            color: selectedCountry != null ? AppColors.textPrimary : AppColors.textSecondary,
                           ),
                         ),
                       ),
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.search, color: Color(0xFF757575), size: 20), // Medium Gray
+                          Icon(Icons.search, color: AppColors.textSecondary, size: 20),
                           const SizedBox(width: 4),
-                          Icon(Icons.arrow_drop_down, color: Color(0xFF757575), size: 20), // Medium Gray
+                          Icon(Icons.arrow_drop_down, color: AppColors.textSecondary, size: 20),
                         ],
                       ),
                     ],
@@ -1020,7 +1072,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
                 padding: const EdgeInsets.only(top: 5, left: 8),
                 child: Text(
                   errorText,
-                  style: const TextStyle(color: Colors.red, fontSize: 11),
+                  style: const TextStyle(color: AppColors.error, fontSize: 11),
                 ),
               ),
           ],
@@ -1111,7 +1163,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
             keyboardType: inputType,
             maxLines: 1,
             inputFormatters: inputFormatters,
-            style: TextStyle(color: Color(0xFF212121)), // Charcoal Gray
+            style: const TextStyle(color: AppColors.textPrimary),
             decoration: _inputDecoration(
               isError: hasError, 
               errorText: errorText
@@ -1137,13 +1189,13 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
     final padding = width * 0.04;
 
     return Scaffold(
-      backgroundColor: Color(0xFFE3F2FD), // Pastel Sky Blue background
+      backgroundColor: AppColors.background,
       body: SafeArea(
         child: Column(
           children: [
             // Header
             Container(
-              color: Colors.blue[900], // Deep Royal Blue
+              color: AppColors.primaryDark,
               padding: EdgeInsets.symmetric(horizontal: padding, vertical: 12),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1189,12 +1241,13 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
               padding: EdgeInsets.symmetric(horizontal: padding, vertical: 12),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Text(
+                child: const Text(
                   'Client Create',
                   style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF212121)), // Charcoal Gray
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
               ),
             ),
@@ -1217,20 +1270,24 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: Colors.white,
-                        border: Border.all(color: Colors.grey.shade300),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: AppColors.cardBorder),
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text('GST Registered',
-                              style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
-                                  color: Color(0xFF212121))), // Charcoal Gray
+                          const Text(
+                            'GST Registered',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
                           Switch(
                             value: gstRegistered,
                             onChanged: (val) => setState(() => gstRegistered = val),
-                            activeColor: Colors.blue[900],
+                            activeColor: AppColors.primary,
                           ),
                         ],
                       ),
@@ -1243,14 +1300,15 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             RichText(
-                              text: TextSpan(
+                              text: const TextSpan(
                                 text: "GSTIN",
                                 style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFF212121), // Charcoal Gray
-                                    fontSize: 12),
-                                children: const [
-                                  TextSpan(text: ' *', style: TextStyle(color: Colors.red))
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.textPrimary,
+                                  fontSize: 12,
+                                ),
+                                children: [
+                                  TextSpan(text: ' *', style: TextStyle(color: AppColors.error))
                                 ],
                               ),
                             ),
@@ -1258,7 +1316,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
                             TextField(
                               controller: controllers["GSTIN"] ??= TextEditingController(),
                               inputFormatters: [UpperCaseTextFormatter()],
-                              style: TextStyle(color: Color(0xFF212121)), // Charcoal Gray
+                              style: const TextStyle(color: AppColors.textPrimary),
                               decoration: _inputDecoration(
                                 isError: errorFields.contains("GSTIN"),
                                 errorText: fieldErrors["GSTIN"],
@@ -1281,20 +1339,24 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: Colors.white,
-                        border: Border.all(color: Colors.grey.shade300),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: AppColors.cardBorder),
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text('RCM Applicable',
-                              style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
-                                  color: Color(0xFF212121))), // Charcoal Gray
+                          const Text(
+                            'RCM Applicable',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
                           Switch(
                             value: rcmApplicable,
                             onChanged: (val) => setState(() => rcmApplicable = val),
-                            activeColor: Colors.blue[900],
+                            activeColor: AppColors.primary,
                           ),
                         ],
                       ),
@@ -1304,22 +1366,25 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
                     Center(
                       child: ElevatedButton(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: Color(0xFFB2EBF2), // Pastel Teal
-                          foregroundColor: Color(0xFF212121), // Charcoal Gray text
+                          backgroundColor: AppColors.surface,
+                          foregroundColor: AppColors.textPrimary,
                           padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 14),
                           textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                           elevation: 3,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(8),
+                            side: BorderSide(color: AppColors.cardBorder, width: 1.5),
                           ),
                         ),
                         onPressed: isLoading ? null : _createClient,
                         child: isLoading
-                            ? SizedBox(
+                            ? const SizedBox(
                                 width: 20,
                                 height: 20,
                                 child: CircularProgressIndicator(
-                                    strokeWidth: 2, color: Color(0xFF212121)), // Charcoal Gray
+                                  strokeWidth: 2, 
+                                  color: AppColors.textPrimary,
+                                ),
                               )
                             : const Text('Add Client'),
                       ),
@@ -1331,13 +1396,20 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
             ),
             // Footer
             Container(
-              color: Colors.white, // White footer
+              color: Colors.white,
               width: double.infinity,
               padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                '© Powered by Fresa Technologies',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: width * 0.025, color: Color(0xFF424242)), // Medium Gray
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.copyright_rounded, color: Colors.grey[600], size: 14),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Powered by Fresa Technologies',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: width * 0.025, color: AppColors.textSecondary),
+                  ),
+                ],
               ),
             ),
           ],
