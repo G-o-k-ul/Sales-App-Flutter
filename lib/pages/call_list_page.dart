@@ -1,5 +1,3 @@
-// File: lib/pages/call_list_page.dart
-
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/data_service.dart';
@@ -41,7 +39,8 @@ class _CallListPageState extends State<CallListPage>
 
     _animationController = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 500));
-    _fadeAnimation = Tween<double>(begin: 0, end: 1).animate(_animationController);
+    _fadeAnimation =
+        Tween<double>(begin: 0, end: 1).animate(_animationController);
 
     _setDefaultDateRange();
     _loadCallsFromApi();
@@ -70,7 +69,7 @@ class _CallListPageState extends State<CallListPage>
 
   Future<void> _loadCallsFromApi({DateTime? fromDate, DateTime? toDate}) async {
     if (!mounted) return;
-    
+
     setState(() {
       isLoading = true;
       hasError = false;
@@ -157,9 +156,8 @@ class _CallListPageState extends State<CallListPage>
     if (!mounted || newCall == null) return;
 
     if (newCall['success'] == true) {
-      // Reload the entire call list to get fresh data from server
       _loadCallsFromApi(fromDate: fromDate, toDate: toDate);
-      
+
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Call created successfully'),
@@ -207,11 +205,10 @@ class _CallListPageState extends State<CallListPage>
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.of(context).size.width;
-    final height = MediaQuery.of(context).size.height;
     final padding = width * 0.04;
 
     return Scaffold(
-      backgroundColor: Color(0xFFE3F2FD), // Pastel Sky Blue background
+      backgroundColor: const Color(0xFFE3F2FD),
       body: SafeArea(
         child: Column(
           children: [
@@ -229,7 +226,7 @@ class _CallListPageState extends State<CallListPage>
 
   Widget _buildHeader(double width, double padding) {
     return Container(
-      color: Colors.blue[900], // Deep Royal Blue
+      color: Colors.blue[900],
       padding: EdgeInsets.symmetric(horizontal: padding, vertical: 12),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -246,37 +243,21 @@ class _CallListPageState extends State<CallListPage>
                 width: width * 0.08,
                 height: width * 0.08,
                 errorBuilder: (context, error, stackTrace) =>
-                    const Icon(Icons.image_not_supported, color: Colors.white, size: 30),
+                    const Icon(Icons.image_not_supported,
+                        color: Colors.white, size: 30),
               ),
               SizedBox(width: width * 0.02),
               const Text('FRESA SALES',
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 18)),
             ],
           ),
-          GestureDetector(
-            onTap: () {
-              showDialog(
-                context: context,
-                builder: (context) => AlertDialog(
-                  backgroundColor: Colors.white,
-                  content: Text('Are you sure you want to logout?', style: TextStyle(color: Color(0xFF212121))), // Charcoal Gray
-                  actions: [
-                    TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-                    TextButton(
-                        onPressed: () {
-                          Navigator.pop(context);
-                          Navigator.pushReplacementNamed(context, '/login');
-                        },
-                        child: const Text('Logout')),
-                  ],
-                ),
-              );
-            },
-            child: CircleAvatar(
-              radius: 20,
-              backgroundColor: Colors.white,
-              child: Icon(Icons.person, color: Colors.blue[900], size: 26),
-            ),
+          CircleAvatar(
+            radius: 20,
+            backgroundColor: Colors.white,
+            child: Icon(Icons.person, color: Colors.blue[900], size: 26),
           ),
         ],
       ),
@@ -292,26 +273,40 @@ class _CallListPageState extends State<CallListPage>
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Call List',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF212121))), // Charcoal Gray
+              const Text('Call List',
+                  style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF212121))),
               Text('Total: ${calls.length} calls',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF757575))), // Medium Gray
+                  style:
+                      const TextStyle(fontSize: 12, color: Color(0xFF757575))),
             ],
           ),
           ElevatedButton(
             onPressed: _navigateToCreateCall,
             style: ElevatedButton.styleFrom(
-              backgroundColor: Color(0xFFB2EBF2), // Pastel Teal
-              foregroundColor: Color(0xFF212121), // Charcoal Gray text
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              backgroundColor: const Color(0xFFB2EBF2),
+              foregroundColor: const Color(0xFF212121),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
             ),
-            child: Row(
+            child: const Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('+', style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold, color: Color(0xFF212121))),
+                Text('+',
+                    style: TextStyle(
+                        fontSize: 23,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF212121))),
                 SizedBox(width: 4),
-                Text('Create', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFF212121))),
+                Text('Create',
+                    style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF212121))),
               ],
             ),
           ),
@@ -326,14 +321,15 @@ class _CallListPageState extends State<CallListPage>
       child: TextField(
         controller: searchController,
         onChanged: _filterCalls,
-        style: TextStyle(color: Color(0xFF212121)), // Charcoal Gray text
+        style: const TextStyle(color: Color(0xFF212121)),
         decoration: InputDecoration(
           hintText: 'Search by Client / Contact / Mobile / Activity',
-          hintStyle: TextStyle(color: Color(0xFF757575)), // Medium Gray
+          hintStyle: const TextStyle(color: Color(0xFF757575)),
           prefixIcon: Icon(Icons.search, color: Colors.blue[900]),
           filled: true,
           fillColor: Colors.white,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+          border:
+              OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
         ),
       ),
     );
@@ -350,14 +346,15 @@ class _CallListPageState extends State<CallListPage>
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Text("Failed to load data. Please try again.", 
-                            style: TextStyle(color: Color(0xFF212121))), // Charcoal Gray
+                        const Text("Failed to load data. Please try again.",
+                            style: TextStyle(color: Color(0xFF212121))),
                         const SizedBox(height: 10),
                         ElevatedButton(
-                          onPressed: () => _loadCallsFromApi(fromDate: fromDate, toDate: toDate),
+                          onPressed: () => _loadCallsFromApi(
+                              fromDate: fromDate, toDate: toDate),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: Color(0xFFB2EBF2), // Pastel Teal
-                            foregroundColor: Color(0xFF212121), // Charcoal Gray
+                            backgroundColor: const Color(0xFFB2EBF2),
+                            foregroundColor: const Color(0xFF212121),
                           ),
                           child: const Text('Retry'),
                         ),
@@ -367,40 +364,59 @@ class _CallListPageState extends State<CallListPage>
                 : FadeTransition(
                     opacity: _fadeAnimation,
                     child: filteredCalls.isEmpty
-                        ? Center(child: Text('No calls found', style: TextStyle(color: Color(0xFF212121)))) // Charcoal Gray
+                        ? const Center(
+                            child: Text('No calls found',
+                                style: TextStyle(color: Color(0xFF212121))))
                         : ListView.builder(
-                            padding: EdgeInsets.symmetric(horizontal: padding),
+                            padding:
+                                EdgeInsets.symmetric(horizontal: padding),
                             itemCount: filteredCalls.length,
                             itemBuilder: (context, index) {
                               final call = filteredCalls[index];
                               return Card(
-                                color: Colors.white, // White card
+                                color: Colors.white,
                                 elevation: 2,
-                                margin: const EdgeInsets.symmetric(vertical: 6),
+                                margin:
+                                    const EdgeInsets.symmetric(vertical: 6),
                                 child: ListTile(
-                                  title: Text('${call['client_name']} - ${call['contact_name']}',
-                                      style: TextStyle(
+                                  title: Text(
+                                      '${call['client_name']} - ${call['contact_name']}',
+                                      style: const TextStyle(
                                           fontWeight: FontWeight.w600,
                                           fontSize: 14,
-                                          color: Color(0xFF212121))), // Charcoal Gray
+                                          color: Color(0xFF212121))),
                                   subtitle: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       const SizedBox(height: 4),
-                                      Text('Activity: ${call['call_activity']}',
-                                          style: TextStyle(fontSize: 12, color: Color(0xFF757575))), // Medium Gray
+                                      Text(
+                                          'Activity: ${call['call_activity']}',
+                                          style: const TextStyle(
+                                              fontSize: 12,
+                                              color: Color(0xFF757575))),
                                       const SizedBox(height: 2),
-                                      Text('Mobile: ${call['contact_no']}',
-                                          style: TextStyle(fontSize: 12, color: Color(0xFF757575))), // Medium Gray
+                                      Text(
+                                          'Mobile: ${call['contact_no']}',
+                                          style: const TextStyle(
+                                              fontSize: 12,
+                                              color: Color(0xFF757575))),
                                       const SizedBox(height: 2),
-                                      Text('Date: ${_formatDate(call['call_date'])}',
-                                          style: TextStyle(fontSize: 12, color: Color(0xFF757575))), // Medium Gray
+                                      Text(
+                                          'Date: ${_formatDate(call['call_date'])}',
+                                          style: const TextStyle(
+                                              fontSize: 12,
+                                              color: Color(0xFF757575))),
                                     ],
                                   ),
                                   trailing: IconButton(
-                                    icon: const Icon(Icons.call, color: Colors.green),
-                                    onPressed: () => _openDialer(call['contact_no']),
+                                    icon: const Icon(Icons.call,
+                                        color: Colors.green),
+                                    onPressed: () =>
+                                        _openDialer(call['contact_no']),
                                   ),
+                                  onTap: () =>
+                                      _showCallDetailsBottomSheet(context, call),
                                 ),
                               );
                             },
@@ -412,7 +428,7 @@ class _CallListPageState extends State<CallListPage>
 
   Widget _buildFooter(double width) {
     return Container(
-      color: Colors.white, // White footer
+      color: Colors.white,
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Column(
@@ -420,11 +436,128 @@ class _CallListPageState extends State<CallListPage>
           if (lastUpdated != null)
             Text(
               'Last updated: ${_dateFormat.format(lastUpdated!)}',
-              style: TextStyle(fontSize: width * 0.025, color: Color(0xFF424242)), // Medium Gray
+              style: TextStyle(
+                  fontSize: width * 0.025, color: const Color(0xFF424242)),
             ),
           Text(
             '© Powered by Fresa Technologies',
-            style: TextStyle(fontSize: width * 0.025, color: Color(0xFF424242)), // Medium Gray
+            style: TextStyle(
+                fontSize: width * 0.025, color: const Color(0xFF424242)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 🔹 Modern CRM-style Animated Bottom Sheet
+  void _showCallDetailsBottomSheet(
+      BuildContext context, Map<String, dynamic> call) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) {
+        return AnimatedPadding(
+          duration: const Duration(milliseconds: 300),
+          padding: MediaQuery.of(context).viewInsets,
+          child: DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.6,
+            minChildSize: 0.4,
+            maxChildSize: 0.9,
+            builder: (context, scrollController) {
+              return SingleChildScrollView(
+                controller: scrollController,
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 50,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: Colors.grey[400],
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 15),
+                    Center(
+                      child: Text(
+                        call['client_name'] ?? 'N/A',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.blueAccent,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _infoRow('Ref ID', call['ref_id']),
+                    _infoRow('Contact Name', call['contact_name']),
+                    _infoRow('Mobile', call['contact_no']),
+                    _infoRow('Activity', call['call_activity']),
+                    _infoRow('Address', call['address']),
+                    _infoRow('Call Date', _formatDate(call['call_date'] ?? '')),
+                    _infoRow('Follow-up Date', call['followup_date']),
+                    _infoRow('Remarks', call['remarks']),
+                    _infoRow('Client Remarks', call['client_remarks']),
+                    _infoRow('Follow-up Activity', call['followup_activity']),
+                    const SizedBox(height: 20),
+                    Center(
+                      child: ElevatedButton.icon(
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.close),
+                        label: const Text("Close"),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.blueAccent,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _infoRow(String label, dynamic value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            flex: 2,
+            child: Text(
+              "$label:",
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF212121),
+              ),
+            ),
+          ),
+          Expanded(
+            flex: 3,
+            child: Text(
+              (value == null || value.toString().trim().isEmpty)
+                  ? '-'
+                  : value.toString(),
+              style: const TextStyle(color: Color(0xFF424242)),
+            ),
           ),
         ],
       ),

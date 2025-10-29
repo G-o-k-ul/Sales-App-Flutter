@@ -62,35 +62,34 @@ class _ClientListPageState extends State<ClientListPage>
       final apiData = await dataService.getClients();
 
       final newClients = apiData.map((item) {
-        // Handle both possible field names and null values
-        String country = '';
-        String city = '';
-
-        // Get country - check both possible field names
-        if (item['Country'] != null && item['Country'].toString().toLowerCase() != 'null') {
-          country = item['Country'].toString();
-        } else if (item['country'] != null && item['country'].toString().toLowerCase() != 'null') {
-          country = item['country'].toString();
-        } else {
-          country = '';
-        }
-
-        // Get city - check both possible field names
-        if (item['city'] != null && item['city'].toString().toLowerCase() != 'null') {
-          city = item['city'].toString();
-        } else if (item['City'] != null && item['City'].toString().toLowerCase() != 'null') {
-          city = item['City'].toString();
-        } else {
-          city = '';
-        }
-
         return {
-          'client': item['Client']?.toString() ?? 'N/A',
-          'country': country,
-          'city': city,
+          // Basic Info (for list display) - FIXED FIELD MAPPING
+          'client_name': item['Client_Name']?.toString() ?? item['Client']?.toString() ?? 'N/A',
+          'mobile': item['Mobile']?.toString() ?? 'N/A',
+          'email': item['Email']?.toString() ?? 'N/A',
+          'city': item['city']?.toString() ?? item['City']?.toString() ?? 'N/A', // Check lowercase first
+          'country': item['country']?.toString() ?? item['Country']?.toString() ?? 'N/A', // Check both cases
+          
+          // Complete Details (for popup)
+          'record_status': item['Record_Status']?.toString() ?? 'ACTIVE',
+          'door_no': item['Door_No']?.toString() ?? '',
+          'building_name': item['Building_Name']?.toString() ?? '',
+          'street': item['Street']?.toString() ?? '',
+          'area': item['Area']?.toString() ?? '',
+          'state': item['State']?.toString() ?? '',
+          'zip_code': item['Zip_Code']?.toString() ?? '',
+          'phone': item['Phone']?.toString() ?? '',
+          'port': item['Port']?.toString() ?? '',
+          'vat_no': item['VAT_No']?.toString() ?? '',
+          'state_code': item['State_Code']?.toString() ?? '',
+          'gstin_registered': item['GSTIN_Registered']?.toString() ?? '',
+          'gstin': item['GSTIN']?.toString() ?? '',
+          'rcm_applicable': item['RCM_Applicable']?.toString() ?? '',
+          'remarks': item['Remarks']?.toString() ?? '',
+          
+          // Legacy fields for backward compatibility
           'refID': item['Ref_id']?.toString() ?? 'N/A',
           'contact': item['ContactName']?.toString() ?? item['Contact_Person']?.toString() ?? 'N/A',
-          'mobile': item['Mobile']?.toString() ?? 'N/A',
         };
       }).toList();
 
@@ -109,7 +108,7 @@ class _ClientListPageState extends State<ClientListPage>
         debugPrint('Sample client data:');
         for (int i = 0; i < (clients.length > 3 ? 3 : clients.length); i++) {
           var client = clients[i];
-          debugPrint('Client ${i + 1}: ${client['client']}, Country: ${client['country']}, City: ${client['city']}');
+          debugPrint('Client ${i + 1}: ${client['client_name']}, City: ${client['city']}, Country: ${client['country']}, Status: ${client['record_status']}');
         }
       }
       debugPrint('========================');
@@ -169,6 +168,40 @@ class _ClientListPageState extends State<ClientListPage>
         ),
       );
     }
+  }
+
+  Color _getStatusColor(String status) {
+    switch (status.toUpperCase()) {
+      case 'ACTIVE':
+        return Colors.green;
+      case 'BLOCK':
+        return Colors.red;
+      case 'INVALID':
+        return Colors.orange;
+      case 'PENDING':
+        return Colors.amber;
+      default:
+        return Colors.grey;
+    }
+  }
+
+  Widget _getStatusChip(String status) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: _getStatusColor(status).withOpacity(0.2),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _getStatusColor(status)),
+      ),
+      child: Text(
+        status.toUpperCase(),
+        style: TextStyle(
+          color: _getStatusColor(status),
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
   }
 
   @override
@@ -354,7 +387,7 @@ class _ClientListPageState extends State<ClientListPage>
                                 elevation: 2,
                                 margin: const EdgeInsets.symmetric(vertical: 6),
                                 child: ListTile(
-                                  title: Text(item['client'] ?? 'N/A',
+                                  title: Text(item['client_name'] ?? 'N/A',
                                       style: TextStyle(
                                           fontWeight: FontWeight.w600,
                                           fontSize: 14,
@@ -363,12 +396,6 @@ class _ClientListPageState extends State<ClientListPage>
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       const SizedBox(height: 4),
-                                      Text('Contact: ${item['contact']}',
-                                          style: TextStyle(fontSize: 12, color: Color(0xFF757575))), // Medium Gray
-                                      const SizedBox(height: 2),
-                                      Text('Mobile: ${item['mobile']}', 
-                                          style: TextStyle(fontSize: 12, color: Color(0xFF757575))), // Medium Gray
-                                      const SizedBox(height: 2),
                                       Text('City: ${item['city']}', 
                                           style: TextStyle(fontSize: 12, color: Color(0xFF757575))), // Medium Gray
                                       const SizedBox(height: 2),
@@ -377,6 +404,7 @@ class _ClientListPageState extends State<ClientListPage>
                                     ],
                                   ),
                                   trailing: Icon(Icons.business, color: Colors.blue[900]),
+                                  onTap: () => _showClientDetailsBottomSheet(context, item),
                                 ),
                               );
                             },
@@ -401,6 +429,198 @@ class _ClientListPageState extends State<ClientListPage>
           Text(
             '© Powered by Fresa Technologies',
             style: TextStyle(fontSize: width * 0.025, color: Color(0xFF424242)), // Medium Gray
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 🔹 Modern CRM-style Animated Bottom Sheet for Client Details
+  void _showClientDetailsBottomSheet(
+      BuildContext context, Map<String, dynamic> client) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) {
+        return AnimatedPadding(
+          duration: const Duration(milliseconds: 300),
+          padding: MediaQuery.of(context).viewInsets,
+          child: DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.7,
+            minChildSize: 0.5,
+            maxChildSize: 0.9,
+            builder: (context, scrollController) {
+              return SingleChildScrollView(
+                controller: scrollController,
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Drag handle
+                    Center(
+                      child: Container(
+                        width: 50,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: Colors.grey[400],
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 15),
+                    
+                    // Client Name with Status
+                    Center(
+                      child: Column(
+                        children: [
+                          Text(
+                            client['client_name'] ?? 'N/A',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.blueAccent,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          _getStatusChip(client['record_status'] ?? 'ACTIVE'),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    
+                    // Address Section
+                    _buildSectionHeader('Address Information'),
+                    _infoRow('Door No', client['door_no']),
+                    _infoRow('Building', client['building_name']),
+                    _infoRow('Street', client['street']),
+                    _infoRow('Area', client['area']),
+                    _infoRow('City', client['city']),
+                    _infoRow('State', client['state']),
+                    _infoRow('Country', client['country']),
+                    _infoRow('Zip Code', client['zip_code']),
+                    
+                    const SizedBox(height: 15),
+                    
+                    // Contact Section
+                    _buildSectionHeader('Contact Information'),
+                    _infoRow('Contact Name', client['contact']),
+                    _infoRow('Phone', client['phone']),
+                    _infoRow('Mobile', client['mobile']),
+                    _infoRow('Email', client['email']),
+                    
+                    const SizedBox(height: 15),
+                    
+                    // Business Section
+                    _buildSectionHeader('Business Information'),
+                    _infoRow('Port', client['port']),
+                    _infoRow('VAT No', client['vat_no']),
+                    _infoRow('State Code', client['state_code']),
+                    _infoRow('GSTIN Registered', client['gstin_registered'] == 'Y' ? 'Yes' : 'No'),
+                    _infoRow('GSTIN', client['gstin']),
+                    _infoRow('RCM Applicable', client['rcm_applicable'] == 'Y' ? 'Yes' : 'No'),
+                    
+                    const SizedBox(height: 15),
+                    
+                    // Remarks Section
+                    if (client['remarks'] != null && client['remarks'].toString().isNotEmpty && client['remarks'] != 'N/A')
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildSectionHeader('Remarks'),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Colors.grey[100],
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: Colors.grey[300]!),
+                            ),
+                            child: Text(
+                              client['remarks'].toString(),
+                              style: const TextStyle(
+                                color: Color(0xFF424242),
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 15),
+                        ],
+                      ),
+                    
+                    const SizedBox(height: 10),
+                    Center(
+                      child: ElevatedButton.icon(
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.close),
+                        label: const Text("Close"),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.blueAccent,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildSectionHeader(String title) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text(
+        title,
+        style: const TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.bold,
+          color: Colors.blueAccent,
+        ),
+      ),
+    );
+  }
+
+  Widget _infoRow(String label, dynamic value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            flex: 2,
+            child: Text(
+              "$label:",
+              style: const TextStyle(
+                fontWeight: FontWeight.w500,
+                color: Color(0xFF212121),
+                fontSize: 13,
+              ),
+            ),
+          ),
+          Expanded(
+            flex: 3,
+            child: Text(
+              (value == null || value.toString().trim().isEmpty || value.toString() == 'N/A')
+                  ? '-'
+                  : value.toString(),
+              style: const TextStyle(
+                color: Color(0xFF424242),
+                fontSize: 13,
+              ),
+            ),
           ),
         ],
       ),
