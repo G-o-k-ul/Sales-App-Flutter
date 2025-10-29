@@ -6,6 +6,22 @@ import 'client_create_page.dart';
 import 'dashboard_page.dart';
 import 'package:intl/intl.dart';
 
+// Color Constants for consistency
+class AppColors {
+  static const Color primary = Color(0xFF1565C0);
+  static const Color primaryDark = Color(0xFF0D47A1);
+  static const Color secondary = Color(0xFF42A5F5);
+  static const Color accent = Color(0xFF64B5F6);
+  static const Color background = Color(0xFFE8F4FD);
+  static const Color surface = Color(0xFFE1F4FD);
+  static const Color cardBorder = Color(0xFFB3E5FC);
+  static const Color textPrimary = Color(0xFF263238);
+  static const Color textSecondary = Color(0xFF546E7A);
+  static const Color error = Color(0xFFE53935);
+  static const Color success = Color(0xFF4CAF50);
+  static const Color warning = Color(0xFFFF9800);
+}
+
 class ClientListPage extends StatefulWidget {
   final DataService dataService;
 
@@ -67,8 +83,8 @@ class _ClientListPageState extends State<ClientListPage>
           'client_name': item['Client_Name']?.toString() ?? item['Client']?.toString() ?? 'N/A',
           'mobile': item['Mobile']?.toString() ?? 'N/A',
           'email': item['Email']?.toString() ?? 'N/A',
-          'city': item['city']?.toString() ?? item['City']?.toString() ?? 'N/A', // Check lowercase first
-          'country': item['country']?.toString() ?? item['Country']?.toString() ?? 'N/A', // Check both cases
+          'city': item['city']?.toString() ?? item['City']?.toString() ?? 'N/A',
+          'country': item['country']?.toString() ?? item['Country']?.toString() ?? 'N/A',
           
           // Complete Details (for popup)
           'record_status': item['Record_Status']?.toString() ?? 'ACTIVE',
@@ -123,7 +139,7 @@ class _ClientListPageState extends State<ClientListPage>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text("Error loading clients: $e"),
-            backgroundColor: Colors.red,
+            backgroundColor: AppColors.error,
           ),
         );
       }
@@ -163,7 +179,7 @@ class _ClientListPageState extends State<ClientListPage>
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Client created successfully'),
-          backgroundColor: Colors.green,
+          backgroundColor: AppColors.success,
           duration: Duration(seconds: 2),
         ),
       );
@@ -173,11 +189,11 @@ class _ClientListPageState extends State<ClientListPage>
   Color _getStatusColor(String status) {
     switch (status.toUpperCase()) {
       case 'ACTIVE':
-        return Colors.green;
+        return AppColors.success;
       case 'BLOCK':
-        return Colors.red;
+        return AppColors.error;
       case 'INVALID':
-        return Colors.orange;
+        return AppColors.warning;
       case 'PENDING':
         return Colors.amber;
       default:
@@ -213,14 +229,14 @@ class _ClientListPageState extends State<ClientListPage>
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         content: const Text(
           'Are you sure you want to logout?', 
-          style: TextStyle(color: Colors.black87, fontSize: 16)
+          style: TextStyle(color: AppColors.textPrimary, fontSize: 16)
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context), 
             child: const Text(
               'Cancel', 
-              style: TextStyle(color: Color(0xFF546E7A))
+              style: TextStyle(color: AppColors.textSecondary)
             )
           ),
           ElevatedButton(
@@ -230,7 +246,7 @@ class _ClientListPageState extends State<ClientListPage>
               if (mounted) Navigator.pushReplacementNamed(context, '/login');
             },
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFE53935),
+              backgroundColor: AppColors.error,
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8)
@@ -259,7 +275,7 @@ class _ClientListPageState extends State<ClientListPage>
     final padding = width * 0.04;
 
     return Scaffold(
-      backgroundColor: Color(0xFFE3F2FD), // Pastel Sky Blue background
+      backgroundColor: AppColors.background,
       body: SafeArea(
         child: Column(
           children: [
@@ -277,7 +293,7 @@ class _ClientListPageState extends State<ClientListPage>
 
   Widget _buildHeader(double width, double padding) {
     return Container(
-      color: Colors.blue[900], // Deep Royal Blue
+      color: AppColors.primaryDark,
       padding: EdgeInsets.symmetric(horizontal: padding, vertical: 12),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -287,7 +303,7 @@ class _ClientListPageState extends State<ClientListPage>
               IconButton(
                 icon: const Icon(Icons.arrow_back, color: Colors.white),
                 onPressed: () => Navigator.pushReplacement(
-                    context, MaterialPageRoute(builder: (_) => DashboardPage())),
+                    context, MaterialPageRoute(builder: (_) => const DashboardPage())),
               ),
               Image.asset(
                 'assets/logo.png',
@@ -324,26 +340,29 @@ class _ClientListPageState extends State<ClientListPage>
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Client List',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF212121))), // Charcoal Gray
+              const Text('Client List',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
               Text('Total: ${clients.length} clients',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF757575))), // Medium Gray
+                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
             ],
           ),
           ElevatedButton(
             onPressed: _navigateToCreateClient,
             style: ElevatedButton.styleFrom(
-              backgroundColor: Color(0xFFB2EBF2), // Pastel Teal
-              foregroundColor: Color(0xFF212121), // Charcoal Gray text
+              backgroundColor: AppColors.surface,
+              foregroundColor: AppColors.textPrimary,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(color: AppColors.cardBorder, width: 1.5),
+              ),
             ),
-            child: Row(
+            child: const Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('+', style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold, color: Color(0xFF212121))),
+                Text('+', style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
                 SizedBox(width: 4),
-                Text('Create', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFF212121))),
+                Text('Create', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
               ],
             ),
           ),
@@ -358,14 +377,25 @@ class _ClientListPageState extends State<ClientListPage>
       child: TextField(
         controller: searchController,
         onChanged: _filterClients,
-        style: TextStyle(color: Color(0xFF212121)), // Charcoal Gray text
+        style: const TextStyle(color: AppColors.textPrimary),
         decoration: InputDecoration(
           hintText: 'Search clients...',
-          hintStyle: TextStyle(color: Color(0xFF757575)), // Medium Gray
-          prefixIcon: Icon(Icons.search, color: Colors.blue[900]),
+          hintStyle: const TextStyle(color: AppColors.textSecondary),
+          prefixIcon: const Icon(Icons.search, color: AppColors.primary),
           filled: true,
           fillColor: Colors.white,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(color: AppColors.cardBorder),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(color: AppColors.cardBorder),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: AppColors.primary, width: 2),
+          ),
         ),
       ),
     );
@@ -375,21 +405,22 @@ class _ClientListPageState extends State<ClientListPage>
     return Expanded(
       child: RefreshIndicator(
         onRefresh: _loadClients,
+        color: AppColors.primary,
         child: isLoading
-            ? Center(child: CircularProgressIndicator(color: Colors.blue[900]))
+            ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
             : hasError
                 ? Center(
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Text("Failed to load data. Please try again.", 
-                            style: TextStyle(color: Color(0xFF212121))), // Charcoal Gray
+                        const Text("Failed to load data. Please try again.", 
+                            style: TextStyle(color: AppColors.textPrimary)),
                         const SizedBox(height: 10),
                         ElevatedButton(
                           onPressed: _loadClients,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: Color(0xFFB2EBF2), // Pastel Teal
-                            foregroundColor: Color(0xFF212121), // Charcoal Gray
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
                           ),
                           child: const Text('Retry'),
                         ),
@@ -399,34 +430,38 @@ class _ClientListPageState extends State<ClientListPage>
                 : FadeTransition(
                     opacity: _fadeAnimation,
                     child: filteredClients.isEmpty
-                        ? Center(child: Text('No clients found', style: TextStyle(color: Color(0xFF212121)))) // Charcoal Gray
+                        ? const Center(child: Text('No clients found', style: TextStyle(color: AppColors.textPrimary)))
                         : ListView.builder(
                             padding: EdgeInsets.symmetric(horizontal: padding),
                             itemCount: filteredClients.length,
                             itemBuilder: (context, index) {
                               var item = filteredClients[index];
                               return Card(
-                                color: Colors.white, // White card
+                                color: Colors.white,
                                 elevation: 2,
                                 margin: const EdgeInsets.symmetric(vertical: 6),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  side: BorderSide(color: AppColors.cardBorder.withOpacity(0.3)),
+                                ),
                                 child: ListTile(
                                   title: Text(item['client_name'] ?? 'N/A',
-                                      style: TextStyle(
+                                      style: const TextStyle(
                                           fontWeight: FontWeight.w600,
                                           fontSize: 14,
-                                          color: Color(0xFF212121))), // Charcoal Gray
+                                          color: AppColors.textPrimary)),
                                   subtitle: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       const SizedBox(height: 4),
                                       Text('City: ${item['city']}', 
-                                          style: TextStyle(fontSize: 12, color: Color(0xFF757575))), // Medium Gray
+                                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                                       const SizedBox(height: 2),
                                       Text('Country: ${item['country']}', 
-                                          style: TextStyle(fontSize: 12, color: Color(0xFF757575))), // Medium Gray
+                                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                                     ],
                                   ),
-                                  trailing: Icon(Icons.business, color: Colors.blue[900]),
+                                  trailing: const Icon(Icons.business, color: AppColors.primary),
                                   onTap: () => _showClientDetailsBottomSheet(context, item),
                                 ),
                               );
@@ -439,7 +474,7 @@ class _ClientListPageState extends State<ClientListPage>
 
   Widget _buildFooter(double width) {
     return Container(
-      color: Colors.white, // White footer
+      color: Colors.white,
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Column(
@@ -447,27 +482,31 @@ class _ClientListPageState extends State<ClientListPage>
           if (lastUpdated != null)
             Text(
               'Last updated: ${_dateFormat.format(lastUpdated!)}',
-              style: TextStyle(fontSize: width * 0.025, color: Color(0xFF424242)), // Medium Gray
+              style: TextStyle(fontSize: width * 0.025, color: AppColors.textSecondary),
             ),
-          Text(
-            '© Powered by Fresa Technologies',
-            style: TextStyle(fontSize: width * 0.025, color: Color(0xFF424242)), // Medium Gray
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.copyright_rounded, color: Colors.grey[600], size: 14),
+              const SizedBox(width: 8),
+              Text(
+                'Powered by Fresa Technologies',
+                style: TextStyle(fontSize: width * 0.025, color: AppColors.textSecondary),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  /// 🔹 Modern CRM-style Animated Bottom Sheet for Client Details
+  /// Updated Bottom Sheet with Fixed Client Name Header and Close Cross Symbol
   void _showClientDetailsBottomSheet(
       BuildContext context, Map<String, dynamic> client) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      backgroundColor: Colors.transparent,
       builder: (context) {
         return AnimatedPadding(
           duration: const Duration(milliseconds: 300),
@@ -478,114 +517,143 @@ class _ClientListPageState extends State<ClientListPage>
             minChildSize: 0.5,
             maxChildSize: 0.9,
             builder: (context, scrollController) {
-              return SingleChildScrollView(
-                controller: scrollController,
-                padding: const EdgeInsets.all(16),
+              return Container(
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                ),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Drag handle
-                    Center(
-                      child: Container(
-                        width: 50,
-                        height: 5,
-                        decoration: BoxDecoration(
-                          color: Colors.grey[400],
-                          borderRadius: BorderRadius.circular(10),
-                        ),
+                    // Fixed Header with close button
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: const BoxDecoration(
+                        color: AppColors.primary,
+                        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Client Details',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: () => Navigator.pop(context),
+                            child: Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withOpacity(0.2),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.close,
+                                color: Colors.white,
+                                size: 20,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 15),
                     
-                    // Client Name only (status chip removed)
-                    Center(
+                    // Fixed Client Name Header (stays in place while scrolling)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: const BoxDecoration(
+                        color: AppColors.surface,
+                        border: Border(
+                          bottom: BorderSide(color: AppColors.cardBorder, width: 1),
+                        ),
+                      ),
                       child: Text(
                         client['client_name'] ?? 'N/A',
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
-                          color: Colors.blueAccent,
+                          color: AppColors.primary,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 20),
                     
-                    // Address Section
-                    _buildSectionHeader('Address Information'),
-                    _infoRow('Door No', client['door_no']),
-                    _infoRow('Building', client['building_name']),
-                    _infoRow('Street', client['street']),
-                    _infoRow('Area', client['area']),
-                    _infoRow('City', client['city']),
-                    _infoRow('State', client['state']),
-                    _infoRow('Country', client['country']),
-                    _infoRow('Zip Code', client['zip_code']),
-                    
-                    const SizedBox(height: 15),
-                    
-                    // Contact Section
-                    _buildSectionHeader('Contact Information'),
-                    _infoRow('Contact Name', client['contact']),
-                    _infoRow('Phone', client['phone']),
-                    _infoRow('Mobile', client['mobile']),
-                    _infoRow('Email', client['email']),
-                    
-                    const SizedBox(height: 15),
-                    
-                    // Business Section
-                    _buildSectionHeader('Business Information'),
-                    _infoRow('Port', client['port']),
-                    _infoRow('VAT No', client['vat_no']),
-                    _infoRow('State Code', client['state_code']),
-                    _infoRow('GSTIN Registered', client['gstin_registered'] == 'Y' ? 'Yes' : 'No'),
-                    _infoRow('GSTIN', client['gstin']),
-                    _infoRow('RCM Applicable', client['rcm_applicable'] == 'Y' ? 'Yes' : 'No'),
-                    
-                    const SizedBox(height: 15),
-                    
-                    // Remarks Section
-                    if (client['remarks'] != null && client['remarks'].toString().isNotEmpty && client['remarks'] != 'N/A')
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _buildSectionHeader('Remarks'),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: Colors.grey[100],
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: Colors.grey[300]!),
-                            ),
-                            child: Text(
-                              client['remarks'].toString(),
-                              style: const TextStyle(
-                                color: Color(0xFF424242),
-                                fontSize: 14,
+                    // Scrollable content area
+                    Expanded(
+                      child: SingleChildScrollView(
+                        controller: scrollController,
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // Address Section
+                            _buildSectionHeader('Address Information'),
+                            _infoRow('Door No', client['door_no']),
+                            _infoRow('Building', client['building_name']),
+                            _infoRow('Street', client['street']),
+                            _infoRow('Area', client['area']),
+                            _infoRow('City', client['city']),
+                            _infoRow('State', client['state']),
+                            _infoRow('Country', client['country']),
+                            _infoRow('Zip Code', client['zip_code']),
+                            
+                            const SizedBox(height: 15),
+                            
+                            // Contact Section
+                            _buildSectionHeader('Contact Information'),
+                            _infoRow('Contact Name', client['contact']),
+                            _infoRow('Phone', client['phone']),
+                            _infoRow('Mobile', client['mobile']),
+                            _infoRow('Email', client['email']),
+                            
+                            const SizedBox(height: 15),
+                            
+                            // Business Section
+                            _buildSectionHeader('Business Information'),
+                            _infoRow('Port', client['port']),
+                            _infoRow('VAT No', client['vat_no']),
+                            _infoRow('State Code', client['state_code']),
+                            _infoRow('GSTIN Registered', client['gstin_registered'] == 'Y' ? 'Yes' : 'No'),
+                            _infoRow('GSTIN', client['gstin']),
+                            _infoRow('RCM Applicable', client['rcm_applicable'] == 'Y' ? 'Yes' : 'No'),
+                            
+                            const SizedBox(height: 15),
+                            
+                            // Remarks Section
+                            if (client['remarks'] != null && client['remarks'].toString().isNotEmpty && client['remarks'] != 'N/A')
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  _buildSectionHeader('Remarks'),
+                                  Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.background.withOpacity(0.3),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: AppColors.cardBorder),
+                                    ),
+                                    child: Text(
+                                      client['remarks'].toString(),
+                                      style: const TextStyle(
+                                        color: AppColors.textPrimary,
+                                        fontSize: 14,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 15),
+                                ],
                               ),
-                            ),
-                          ),
-                          const SizedBox(height: 15),
-                        ],
-                      ),
-                    
-                    const SizedBox(height: 10),
-                    Center(
-                      child: ElevatedButton.icon(
-                        onPressed: () => Navigator.pop(context),
-                        icon: const Icon(Icons.close),
-                        label: const Text("Close"),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.blueAccent,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
+                            
+                            const SizedBox(height: 10),
+                          ],
                         ),
                       ),
                     ),
-                    const SizedBox(height: 10),
                   ],
                 ),
               );
@@ -604,15 +672,21 @@ class _ClientListPageState extends State<ClientListPage>
         style: const TextStyle(
           fontSize: 16,
           fontWeight: FontWeight.bold,
-          color: Colors.blueAccent,
+          color: AppColors.primary,
         ),
       ),
     );
   }
 
   Widget _infoRow(String label, dynamic value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.background.withOpacity(0.3),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.cardBorder.withOpacity(0.3)),
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -621,8 +695,8 @@ class _ClientListPageState extends State<ClientListPage>
             child: Text(
               "$label:",
               style: const TextStyle(
-                fontWeight: FontWeight.w500,
-                color: Color(0xFF212121),
+                fontWeight: FontWeight.w600,
+                color: AppColors.textSecondary,
                 fontSize: 13,
               ),
             ),
@@ -634,7 +708,8 @@ class _ClientListPageState extends State<ClientListPage>
                   ? '-'
                   : value.toString(),
               style: const TextStyle(
-                color: Color(0xFF424242),
+                color: AppColors.textPrimary,
+                fontWeight: FontWeight.w500,
                 fontSize: 13,
               ),
             ),
