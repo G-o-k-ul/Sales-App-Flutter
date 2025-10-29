@@ -4,6 +4,22 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:provider/provider.dart';
 import '../services/data_service.dart';
 
+// Color Constants for consistency
+class AppColors {
+  static const Color primary = Color(0xFF1565C0);
+  static const Color primaryDark = Color(0xFF0D47A1);
+  static const Color secondary = Color(0xFF42A5F5);
+  static const Color accent = Color(0xFF64B5F6);
+  static const Color background = Color(0xFFE8F4FD);
+  static const Color surface = Color(0xFFE1F4FD);
+  static const Color cardBorder = Color(0xFFB3E5FC);
+  static const Color textPrimary = Color(0xFF263238);
+  static const Color textSecondary = Color(0xFF546E7A);
+  static const Color error = Color(0xFFE53935);
+  static const Color success = Color(0xFF4CAF50);
+  static const Color warning = Color(0xFFFF9800);
+}
+
 class LoginPage extends StatefulWidget {
   const LoginPage({Key? key}) : super(key: key);
 
@@ -74,7 +90,7 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
     );
     
     _slideAnimation = Tween<Offset>(
-      begin: const Offset(0, 0.5),
+      begin: const Offset(0, 0.3),
       end: Offset.zero,
     ).animate(CurvedAnimation(
       parent: _formController,
@@ -82,12 +98,12 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
     ));
     
     _pulseAnimation = Tween<double>(
-      begin: 0.95,
-      end: 1.05,
+      begin: 0.98,
+      end: 1.02,
     ).animate(_pulseController);
 
     _logoController.forward();
-    Future.delayed(const Duration(milliseconds: 500), () {
+    Future.delayed(const Duration(milliseconds: 300), () {
       _formController.forward();
     });
   }
@@ -152,16 +168,16 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
       SnackBar(
         content: Row(
           children: [
-            Icon(Icons.error_outline, color: Colors.white, size: 20),
-            SizedBox(width: 12),
-            Expanded(child: Text(message)),
+            const Icon(Icons.error_outline, color: Colors.white, size: 18),
+            const SizedBox(width: 10),
+            Expanded(child: Text(message, style: const TextStyle(fontSize: 13))),
           ],
         ),
-        backgroundColor: Colors.red[600],
+        backgroundColor: AppColors.error,
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        margin: EdgeInsets.all(16),
-        duration: Duration(seconds: 4),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        margin: const EdgeInsets.all(16),
+        duration: const Duration(seconds: 3),
       ),
     );
   }
@@ -169,60 +185,59 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
   InputDecoration _inputDecoration({
     required String label,
     required IconData icon,
-    required double width,
     Widget? suffixIcon,
     String? hintText,
   }) {
     return InputDecoration(
       labelText: label,
       hintText: hintText,
-      labelStyle: TextStyle(
-        color: Color(0xFF424242), 
-        fontSize: width * 0.04,
+      labelStyle: const TextStyle(
+        color: AppColors.textSecondary,
+        fontSize: 13,
         fontWeight: FontWeight.w500,
       ),
-      hintStyle: TextStyle(
-        color: Color(0xFF9E9E9E), 
-        fontSize: width * 0.035,
+      hintStyle: const TextStyle(
+        color: AppColors.textSecondary,
+        fontSize: 11,
       ),
       filled: true,
-      fillColor: Color(0xFFFAFAFA),
+      fillColor: Colors.white,
       prefixIcon: Container(
-        margin: EdgeInsets.all(12),
-        padding: EdgeInsets.all(8),
+        margin: const EdgeInsets.all(6),
+        padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
-          color: Colors.blue[50],
-          borderRadius: BorderRadius.circular(8),
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(5),
         ),
         child: Icon(
           icon, 
-          color: Colors.blue[700], 
-          size: width * 0.05,
+          color: AppColors.primary, 
+          size: 16,
         ),
       ),
       suffixIcon: suffixIcon,
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(10),
         borderSide: BorderSide.none,
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: Colors.blue[700]!, width: 2),
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: Colors.grey.shade200, width: 1.5),
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: AppColors.cardBorder, width: 1),
       ),
       errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: Colors.red, width: 1.5),
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppColors.error, width: 1),
       ),
       focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: Colors.red, width: 2),
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppColors.error, width: 1.5),
       ),
       counterText: '',
-      contentPadding: EdgeInsets.symmetric(vertical: width * 0.04, horizontal: 16),
+      contentPadding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
     );
   }
 
@@ -240,37 +255,41 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
   Widget build(BuildContext context) {
     dataService = Provider.of<DataService>(context, listen: false);
 
-    final width = MediaQuery.of(context).size.width;
-    final height = MediaQuery.of(context).size.height;
-    final padding = width * 0.06;
+    final size = MediaQuery.of(context).size;
+    final width = size.width;
+    final height = size.height;
+    final isTablet = width > 600;
 
     return Scaffold(
       body: Container(
-        decoration: BoxDecoration(
+        width: double.infinity,
+        height: double.infinity,
+        decoration: const BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              Color(0xFFE3F2FD), // Pastel Sky Blue
-              Color(0xFFE1F5FE), // Light Blue
-              Color(0xFFF3E5F5), // Very Light Purple
+              AppColors.background,
+              Color(0xFFE1F5FE),
+              Color(0xFFF3E5F5),
             ],
             stops: [0.0, 0.6, 1.0],
           ),
         ),
         child: SafeArea(
-          child: Column(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  physics: BouncingScrollPhysics(),
-                  padding: EdgeInsets.symmetric(horizontal: padding),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: isTablet ? width * 0.25 : width * 0.08,
+            ),
+            child: Column(
+              children: [
+                // Top section with logo and title
+                Expanded(
+                  flex: 4,
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      SizedBox(height: height * 0.06),
-                      
-                      // Logo section with pulse animation
+                      // Logo with reduced size
                       ScaleTransition(
                         scale: _logoAnimation,
                         child: AnimatedBuilder(
@@ -279,32 +298,32 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
                             return Transform.scale(
                               scale: _pulseAnimation.value,
                               child: Container(
-                                padding: EdgeInsets.all(24),
+                                padding: const EdgeInsets.all(15),
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
                                   color: Colors.white,
                                   boxShadow: [
                                     BoxShadow(
-                                      color: Colors.blue[200]!.withOpacity(0.4),
-                                      blurRadius: 20,
-                                      spreadRadius: 10,
+                                      color: AppColors.accent.withOpacity(0.3),
+                                      blurRadius: 15,
+                                      spreadRadius: 3,
                                     ),
                                     BoxShadow(
-                                      color: Colors.blue[100]!.withOpacity(0.2),
-                                      blurRadius: 40,
-                                      spreadRadius: 20,
+                                      color: AppColors.primary.withOpacity(0.08),
+                                      blurRadius: 25,
+                                      spreadRadius: 6,
                                     ),
                                   ],
                                 ),
                                 child: Image.asset(
                                   'assets/logo.png',
-                                  width: width * 0.25,
-                                  height: width * 0.25,
+                                  width: isTablet ? width * 0.12 : width * 0.16,
+                                  height: isTablet ? width * 0.12 : width * 0.16,
                                   fit: BoxFit.contain,
                                   errorBuilder: (context, error, stackTrace) => Icon(
                                     Icons.business,
-                                    size: width * 0.25,
-                                    color: Colors.blue[700],
+                                    size: isTablet ? width * 0.12 : width * 0.16,
+                                    color: AppColors.primary,
                                   ),
                                 ),
                               ),
@@ -313,274 +332,241 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
                         ),
                       ),
                       
-                      SizedBox(height: height * 0.03),
+                      SizedBox(height: height * 0.02),
                       
-                      // Welcome text
+                      // App title
                       FadeTransition(
                         opacity: _logoAnimation,
-                        child: Column(
-                          children: [
-                            Text(
-                              'Welcome Back',
-                              style: TextStyle(
-                                fontSize: width * 0.08,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.blue[800],
-                                letterSpacing: 0.5,
-                              ),
-                            ),
-                            SizedBox(height: 8),
-                            Text(
-                              'FRESA SALES APP',
-                              style: TextStyle(
-                                fontSize: width * 0.05,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.blue[600],
-                                letterSpacing: 1.2,
-                              ),
-                            ),
-                            SizedBox(height: 4),
-                            Text(
-                              'Sign in to continue',
-                              style: TextStyle(
-                                fontSize: width * 0.04,
-                                color: Color(0xFF616161),
-                                fontWeight: FontWeight.w400,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      
-                      SizedBox(height: height * 0.05),
-                      
-                      // Form section with slide animation
-                      SlideTransition(
-                        position: _slideAnimation,
-                        child: FadeTransition(
-                          opacity: _formAnimation,
-                          child: Container(
-                            padding: EdgeInsets.all(32),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(24),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.blue[100]!.withOpacity(0.3),
-                                  spreadRadius: 0,
-                                  blurRadius: 30,
-                                  offset: Offset(0, 15),
-                                ),
-                                BoxShadow(
-                                  color: Colors.black.withOpacity(0.05),
-                                  spreadRadius: 0,
-                                  blurRadius: 10,
-                                  offset: Offset(0, 5),
-                                ),
-                              ],
-                            ),
-                            child: Form(
-                              key: _formKey,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Text(
-                                    'Sign In',
-                                    style: TextStyle(
-                                      fontSize: width * 0.06,
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xFF212121),
-                                    ),
-                                    textAlign: TextAlign.center,
-                                  ),
-                                  
-                                  SizedBox(height: height * 0.03),
-                                  
-                                  // Username field
-                                  TextFormField(
-                                    controller: usernameController,
-                                    maxLength: 50,
-                                    style: TextStyle(
-                                      color: Color(0xFF424242),
-                                      fontSize: width * 0.04,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                    decoration: _inputDecoration(
-                                      label: 'Username',
-                                      icon: Icons.person_outline,
-                                      width: width,
-                                      hintText: savedUsername != null
-                                          ? "Welcome back, $savedUsername"
-                                          : "Enter your username",
-                                    ),
-                                    validator: (value) => (value == null || value.isEmpty)
-                                        ? 'Please enter your username'
-                                        : null,
-                                  ),
-                                  
-                                  SizedBox(height: height * 0.025),
-                                  
-                                  // Password field
-                                  TextFormField(
-                                    controller: passwordController,
-                                    obscureText: _obscurePassword,
-                                    maxLength: 50,
-                                    style: TextStyle(
-                                      color: Color(0xFF424242),
-                                      fontSize: width * 0.04,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                    decoration: _inputDecoration(
-                                      label: 'Password',
-                                      icon: Icons.lock_outline,
-                                      width: width,
-                                      hintText: savedPassword != null
-                                          ? "••••••••"
-                                          : "Enter your password",
-                                      suffixIcon: IconButton(
-                                        icon: Icon(
-                                          _obscurePassword
-                                              ? Icons.visibility_off_outlined
-                                              : Icons.visibility_outlined,
-                                          color: Color(0xFF616161),
-                                          size: width * 0.055,
-                                        ),
-                                        onPressed: () => setState(() =>
-                                            _obscurePassword = !_obscurePassword),
-                                      ),
-                                    ),
-                                    validator: (value) => (value == null || value.isEmpty)
-                                        ? 'Please enter your password'
-                                        : null,
-                                  ),
-                                  
-                                  SizedBox(height: height * 0.02),
-                                  
-                                  // Remember me checkbox
-                                  Row(
-                                    children: [
-                                      Transform.scale(
-                                        scale: 1.1,
-                                        child: Checkbox(
-                                          value: _rememberMe,
-                                          onChanged: (value) {
-                                            setState(() {
-                                              _rememberMe = value ?? false;
-                                            });
-                                          },
-                                          activeColor: Colors.blue[600],
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(4),
-                                          ),
-                                        ),
-                                      ),
-                                      Text(
-                                        'Remember me',
-                                        style: TextStyle(
-                                          color: Color(0xFF616161),
-                                          fontSize: width * 0.035,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  
-                                  SizedBox(height: height * 0.03),
-                                  
-                                  // Login button
-                                  Container(
-                                    height: height * 0.07,
-                                    child: ElevatedButton(
-                                      onPressed: _isLoading ? null : _login,
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: _isLoading 
-                                            ? Colors.grey[300]
-                                            : Color(0xFFB2EBF2),
-                                        foregroundColor: Color(0xFF212121),
-                                        elevation: _isLoading ? 0 : 8,
-                                        shadowColor: Color(0xFFB2EBF2).withOpacity(0.4),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(16),
-                                        ),
-                                      ),
-                                      child: _isLoading
-                                          ? Row(
-                                              mainAxisAlignment: MainAxisAlignment.center,
-                                              children: [
-                                                SizedBox(
-                                                  width: 20,
-                                                  height: 20,
-                                                  child: CircularProgressIndicator(
-                                                    strokeWidth: 2.5,
-                                                    valueColor: AlwaysStoppedAnimation<Color>(
-                                                        Color(0xFF212121)),
-                                                  ),
-                                                ),
-                                                SizedBox(width: 16),
-                                                Text(
-                                                  'Signing In...',
-                                                  style: TextStyle(
-                                                    fontSize: width * 0.045,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: Color(0xFF212121),
-                                                  ),
-                                                ),
-                                              ],
-                                            )
-                                          : Text(
-                                              'Sign In',
-                                              style: TextStyle(
-                                                fontSize: width * 0.05,
-                                                fontWeight: FontWeight.bold,
-                                                color: Color(0xFF212121),
-                                                letterSpacing: 0.5,
-                                              ),
-                                            ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                        child: Text(
+                          'FRESA SALES APP',
+                          style: TextStyle(
+                            fontSize: isTablet ? width * 0.035 : width * 0.045,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.primary,
+                            letterSpacing: 1.0,
                           ),
                         ),
                       ),
-                      
-                      SizedBox(height: height * 0.04),
                     ],
                   ),
                 ),
-              ),
-              
-              // Simplified Footer - REMOVED "Secure Login" section
-              Container(
-                width: double.infinity,
-                padding: EdgeInsets.symmetric(vertical: 16, horizontal: padding),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.only(
-                    topLeft: Radius.circular(24),
-                    topRight: Radius.circular(24),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.05),
-                      blurRadius: 10,
-                      offset: Offset(0, -5),
+                
+                // Login form section positioned at center
+                Expanded(
+                  flex: 5,
+                  child: SlideTransition(
+                    position: _slideAnimation,
+                    child: FadeTransition(
+                      opacity: _formAnimation,
+                      child: Container(
+                        width: double.infinity,
+                        constraints: BoxConstraints(
+                          maxWidth: isTablet ? 400 : double.infinity,
+                        ),
+                        padding: const EdgeInsets.all(20),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.accent.withOpacity(0.15),
+                              spreadRadius: 0,
+                              blurRadius: 15,
+                              offset: const Offset(0, 8),
+                            ),
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.04),
+                              spreadRadius: 0,
+                              blurRadius: 8,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: Form(
+                          key: _formKey,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                'Sign In',
+                                style: TextStyle(
+                                  fontSize: isTablet ? 22 : 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.textPrimary,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                              
+                              SizedBox(height: height * 0.025),
+                              
+                              // Username field - reduced size
+                              SizedBox(
+                                height: 45,
+                                child: TextFormField(
+                                  controller: usernameController,
+                                  maxLength: 50,
+                                  style: const TextStyle(
+                                    color: AppColors.textPrimary,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                  decoration: _inputDecoration(
+                                    label: 'Username',
+                                    icon: Icons.person_outline,
+                                    hintText: savedUsername != null
+                                        ? "Welcome back, $savedUsername"
+                                        : "Enter your username",
+                                  ),
+                                  validator: (value) => (value == null || value.isEmpty)
+                                      ? 'Please enter your username'
+                                      : null,
+                                ),
+                              ),
+                              
+                              SizedBox(height: height * 0.015),
+                              
+                              // Password field - reduced size
+                              SizedBox(
+                                height: 45,
+                                child: TextFormField(
+                                  controller: passwordController,
+                                  obscureText: _obscurePassword,
+                                  maxLength: 50,
+                                  style: const TextStyle(
+                                    color: AppColors.textPrimary,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                  decoration: _inputDecoration(
+                                    label: 'Password',
+                                    icon: Icons.lock_outline,
+                                    hintText: savedPassword != null
+                                        ? "••••••••"
+                                        : "Enter your password",
+                                    suffixIcon: IconButton(
+                                      icon: Icon(
+                                        _obscurePassword
+                                            ? Icons.visibility_off_outlined
+                                            : Icons.visibility_outlined,
+                                        color: AppColors.textSecondary,
+                                        size: 18,
+                                      ),
+                                      onPressed: () => setState(() =>
+                                          _obscurePassword = !_obscurePassword),
+                                    ),
+                                  ),
+                                  validator: (value) => (value == null || value.isEmpty)
+                                      ? 'Please enter your password'
+                                      : null,
+                                ),
+                              ),
+                              
+                              SizedBox(height: height * 0.025),
+                              
+                              // Login button - compact size
+                              SizedBox(
+                                height: 45,
+                                child: ElevatedButton(
+                                  onPressed: _isLoading ? null : _login,
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: _isLoading 
+                                        ? Colors.grey[300]
+                                        : AppColors.surface,
+                                    foregroundColor: AppColors.textPrimary,
+                                    elevation: _isLoading ? 0 : 4,
+                                    shadowColor: AppColors.primary.withOpacity(0.25),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                      side: BorderSide(
+                                        color: AppColors.cardBorder, 
+                                        width: 1
+                                      ),
+                                    ),
+                                  ),
+                                  child: _isLoading
+                                      ? Row(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          children: [
+                                            const SizedBox(
+                                              width: 14,
+                                              height: 14,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                valueColor: AlwaysStoppedAnimation<Color>(
+                                                    AppColors.textPrimary),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Text(
+                                              'Signing In...',
+                                              style: TextStyle(
+                                                fontSize: isTablet ? 15 : 14,
+                                                fontWeight: FontWeight.bold,
+                                                color: AppColors.textPrimary,
+                                              ),
+                                            ),
+                                          ],
+                                        )
+                                      : Text(
+                                          'Sign In',
+                                          style: TextStyle(
+                                            fontSize: isTablet ? 16 : 15,
+                                            fontWeight: FontWeight.bold,
+                                            color: AppColors.textPrimary,
+                                            letterSpacing: 0.3,
+                                          ),
+                                        ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                  ],
+                  ),
                 ),
-                child: Center(
-                  child: Text(
-                    '© Powered by Fresa Technologies',
-                    style: TextStyle(
-                      fontSize: width * 0.03,
-                      color: Color(0xFF616161),
-                      fontWeight: FontWeight.w500,
+                
+                // Bottom section with footer - reduced
+                Expanded(
+                  flex: 1,
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      margin: const EdgeInsets.only(bottom: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.9),
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.03),
+                            blurRadius: 8,
+                            offset: const Offset(0, -2),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.copyright_rounded, color: Colors.grey[600], size: 12),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Powered by Fresa Technologies',
+                            style: TextStyle(
+                              fontSize: isTablet ? 12 : 11,
+                              color: AppColors.textSecondary,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
