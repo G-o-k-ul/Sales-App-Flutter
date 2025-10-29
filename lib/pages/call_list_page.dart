@@ -7,6 +7,22 @@ import 'dashboard_page.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
 
+// Color Constants for consistency
+class AppColors {
+  static const Color primary = Color(0xFF1565C0);
+  static const Color primaryDark = Color(0xFF0D47A1);
+  static const Color secondary = Color(0xFF42A5F5);
+  static const Color accent = Color(0xFF64B5F6);
+  static const Color background = Color(0xFFE8F4FD);
+  static const Color surface = Color(0xFFE1F4FD);
+  static const Color cardBorder = Color(0xFFB3E5FC);
+  static const Color textPrimary = Color(0xFF263238);
+  static const Color textSecondary = Color(0xFF546E7A);
+  static const Color error = Color(0xFFE53935);
+  static const Color success = Color(0xFF4CAF50);
+  static const Color warning = Color(0xFFFF9800);
+}
+
 class CallListPage extends StatefulWidget {
   final DataService dataService;
   const CallListPage({super.key, required this.dataService});
@@ -117,7 +133,7 @@ class _CallListPageState extends State<CallListPage>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Error loading calls: $e'),
-            backgroundColor: Colors.red,
+            backgroundColor: AppColors.error,
           ),
         );
       }
@@ -162,7 +178,7 @@ class _CallListPageState extends State<CallListPage>
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Call created successfully'),
-          backgroundColor: Colors.green,
+          backgroundColor: AppColors.success,
           duration: Duration(seconds: 2),
         ),
       );
@@ -203,14 +219,14 @@ class _CallListPageState extends State<CallListPage>
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         content: const Text(
           'Are you sure you want to logout?', 
-          style: TextStyle(color: Colors.black87, fontSize: 16)
+          style: TextStyle(color: AppColors.textPrimary, fontSize: 16)
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context), 
             child: const Text(
               'Cancel', 
-              style: TextStyle(color: Color(0xFF546E7A))
+              style: TextStyle(color: AppColors.textSecondary)
             )
           ),
           ElevatedButton(
@@ -220,7 +236,7 @@ class _CallListPageState extends State<CallListPage>
               if (mounted) Navigator.pushReplacementNamed(context, '/login');
             },
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFE53935),
+              backgroundColor: AppColors.error,
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8)
@@ -253,7 +269,7 @@ class _CallListPageState extends State<CallListPage>
     final padding = width * 0.04;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFE3F2FD),
+      backgroundColor: AppColors.background,
       body: SafeArea(
         child: Column(
           children: [
@@ -271,7 +287,7 @@ class _CallListPageState extends State<CallListPage>
 
   Widget _buildHeader(double width, double padding) {
     return Container(
-      color: Colors.blue[900],
+      color: AppColors.primaryDark,
       padding: EdgeInsets.symmetric(horizontal: padding, vertical: 12),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -281,7 +297,7 @@ class _CallListPageState extends State<CallListPage>
               IconButton(
                 icon: const Icon(Icons.arrow_back, color: Colors.white),
                 onPressed: () => Navigator.pushReplacement(
-                    context, MaterialPageRoute(builder: (_) => DashboardPage())),
+                    context, MaterialPageRoute(builder: (_) => const DashboardPage())),
               ),
               Image.asset(
                 'assets/logo.png',
@@ -326,21 +342,21 @@ class _CallListPageState extends State<CallListPage>
                   style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
-                      color: Color(0xFF212121))),
+                      color: AppColors.textPrimary)),
               Text('Total: ${calls.length} calls',
-                  style:
-                      const TextStyle(fontSize: 12, color: Color(0xFF757575))),
+                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
             ],
           ),
           ElevatedButton(
             onPressed: _navigateToCreateCall,
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFB2EBF2),
-              foregroundColor: const Color(0xFF212121),
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+              backgroundColor: AppColors.surface,
+              foregroundColor: AppColors.textPrimary,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12)),
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(color: AppColors.cardBorder, width: 1.5),
+              ),
             ),
             child: const Row(
               mainAxisSize: MainAxisSize.min,
@@ -349,13 +365,13 @@ class _CallListPageState extends State<CallListPage>
                     style: TextStyle(
                         fontSize: 23,
                         fontWeight: FontWeight.bold,
-                        color: Color(0xFF212121))),
+                        color: AppColors.textPrimary)),
                 SizedBox(width: 4),
                 Text('Create',
                     style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFF212121))),
+                        color: AppColors.textPrimary)),
               ],
             ),
           ),
@@ -370,15 +386,25 @@ class _CallListPageState extends State<CallListPage>
       child: TextField(
         controller: searchController,
         onChanged: _filterCalls,
-        style: const TextStyle(color: Color(0xFF212121)),
+        style: const TextStyle(color: AppColors.textPrimary),
         decoration: InputDecoration(
           hintText: 'Search by Client / Contact / Mobile / Activity',
-          hintStyle: const TextStyle(color: Color(0xFF757575)),
-          prefixIcon: Icon(Icons.search, color: Colors.blue[900]),
+          hintStyle: const TextStyle(color: AppColors.textSecondary),
+          prefixIcon: const Icon(Icons.search, color: AppColors.primary),
           filled: true,
           fillColor: Colors.white,
-          border:
-              OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(color: AppColors.cardBorder),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(color: AppColors.cardBorder),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: AppColors.primary, width: 2),
+          ),
         ),
       ),
     );
@@ -388,22 +414,23 @@ class _CallListPageState extends State<CallListPage>
     return Expanded(
       child: RefreshIndicator(
         onRefresh: () => _loadCallsFromApi(fromDate: fromDate, toDate: toDate),
+        color: AppColors.primary,
         child: isLoading
-            ? Center(child: CircularProgressIndicator(color: Colors.blue[900]))
+            ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
             : hasError
                 ? Center(
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         const Text("Failed to load data. Please try again.",
-                            style: TextStyle(color: Color(0xFF212121))),
+                            style: TextStyle(color: AppColors.textPrimary)),
                         const SizedBox(height: 10),
                         ElevatedButton(
                           onPressed: () => _loadCallsFromApi(
                               fromDate: fromDate, toDate: toDate),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFFB2EBF2),
-                            foregroundColor: const Color(0xFF212121),
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
                           ),
                           child: const Text('Retry'),
                         ),
@@ -415,57 +442,55 @@ class _CallListPageState extends State<CallListPage>
                     child: filteredCalls.isEmpty
                         ? const Center(
                             child: Text('No calls found',
-                                style: TextStyle(color: Color(0xFF212121))))
+                                style: TextStyle(color: AppColors.textPrimary)))
                         : ListView.builder(
-                            padding:
-                                EdgeInsets.symmetric(horizontal: padding),
+                            padding: EdgeInsets.symmetric(horizontal: padding),
                             itemCount: filteredCalls.length,
                             itemBuilder: (context, index) {
                               final call = filteredCalls[index];
                               return Card(
                                 color: Colors.white,
                                 elevation: 2,
-                                margin:
-                                    const EdgeInsets.symmetric(vertical: 6),
+                                margin: const EdgeInsets.symmetric(vertical: 6),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  side: BorderSide(color: AppColors.cardBorder.withOpacity(0.3)),
+                                ),
                                 child: ListTile(
                                   title: Text(
                                       '${call['client_name']} - ${call['contact_name']}',
                                       style: const TextStyle(
                                           fontWeight: FontWeight.w600,
                                           fontSize: 14,
-                                          color: Color(0xFF212121))),
+                                          color: AppColors.textPrimary)),
                                   subtitle: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
+                                    crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       const SizedBox(height: 4),
                                       Text(
                                           'Activity: ${call['call_activity']}',
                                           style: const TextStyle(
                                               fontSize: 12,
-                                              color: Color(0xFF757575))),
+                                              color: AppColors.textSecondary)),
                                       const SizedBox(height: 2),
                                       Text(
                                           'Mobile: ${call['contact_no']}',
                                           style: const TextStyle(
                                               fontSize: 12,
-                                              color: Color(0xFF757575))),
+                                              color: AppColors.textSecondary)),
                                       const SizedBox(height: 2),
                                       Text(
                                           'Date: ${_formatDate(call['call_date'])}',
                                           style: const TextStyle(
                                               fontSize: 12,
-                                              color: Color(0xFF757575))),
+                                              color: AppColors.textSecondary)),
                                     ],
                                   ),
                                   trailing: IconButton(
-                                    icon: const Icon(Icons.call,
-                                        color: Colors.green),
-                                    onPressed: () =>
-                                        _openDialer(call['contact_no']),
+                                    icon: const Icon(Icons.call, color: AppColors.success),
+                                    onPressed: () => _openDialer(call['contact_no']),
                                   ),
-                                  onTap: () =>
-                                      _showCallDetailsBottomSheet(context, call),
+                                  onTap: () => _showCallDetailsBottomSheet(context, call),
                                 ),
                               );
                             },
@@ -486,28 +511,32 @@ class _CallListPageState extends State<CallListPage>
             Text(
               'Last updated: ${_dateFormat.format(lastUpdated!)}',
               style: TextStyle(
-                  fontSize: width * 0.025, color: const Color(0xFF424242)),
+                  fontSize: width * 0.025, color: AppColors.textSecondary),
             ),
-          Text(
-            '© Powered by Fresa Technologies',
-            style: TextStyle(
-                fontSize: width * 0.025, color: const Color(0xFF424242)),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.copyright_rounded, color: Colors.grey[600], size: 14),
+              const SizedBox(width: 8),
+              Text(
+                'Powered by Fresa Technologies',
+                style: TextStyle(
+                    fontSize: width * 0.025, color: AppColors.textSecondary),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  /// 🔹 Modern CRM-style Animated Bottom Sheet
+  /// Updated Bottom Sheet with Fixed Client Name Header
   void _showCallDetailsBottomSheet(
       BuildContext context, Map<String, dynamic> call) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      backgroundColor: Colors.transparent,
       builder: (context) {
         return AnimatedPadding(
           duration: const Duration(milliseconds: 300),
@@ -518,61 +547,97 @@ class _CallListPageState extends State<CallListPage>
             minChildSize: 0.4,
             maxChildSize: 0.9,
             builder: (context, scrollController) {
-              return SingleChildScrollView(
-                controller: scrollController,
-                padding: const EdgeInsets.all(16),
+              return Container(
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                ),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Center(
-                      child: Container(
-                        width: 50,
-                        height: 5,
-                        decoration: BoxDecoration(
-                          color: Colors.grey[400],
-                          borderRadius: BorderRadius.circular(10),
-                        ),
+                    // Fixed Header with close button
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: const BoxDecoration(
+                        color: AppColors.primary,
+                        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Call Details',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: () => Navigator.pop(context),
+                            child: Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withOpacity(0.2),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.close,
+                                color: Colors.white,
+                                size: 20,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 15),
-                    Center(
+                    
+                    // Fixed Client Name Header (stays in place while scrolling)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: const BoxDecoration(
+                        color: AppColors.surface,
+                        border: Border(
+                          bottom: BorderSide(color: AppColors.cardBorder, width: 1),
+                        ),
+                      ),
                       child: Text(
                         call['client_name'] ?? 'N/A',
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
-                          color: Colors.blueAccent,
+                          color: AppColors.primary,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 10),
-                    _infoRow('Ref ID', call['ref_id']),
-                    _infoRow('Contact Name', call['contact_name']),
-                    _infoRow('Mobile', call['contact_no']),
-                    _infoRow('Activity', call['call_activity']),
-                    _infoRow('Address', call['address']),
-                    _infoRow('Call Date', _formatDate(call['call_date'] ?? '')),
-                    _infoRow('Follow-up Date', call['followup_date']),
-                    _infoRow('Remarks', call['remarks']),
-                    _infoRow('Client Remarks', call['client_remarks']),
-                    _infoRow('Follow-up Activity', call['followup_activity']),
-                    const SizedBox(height: 20),
-                    Center(
-                      child: ElevatedButton.icon(
-                        onPressed: () => Navigator.pop(context),
-                        icon: const Icon(Icons.close),
-                        label: const Text("Close"),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.blueAccent,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
+                    
+                    // Scrollable content area
+                    Expanded(
+                      child: SingleChildScrollView(
+                        controller: scrollController,
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // Details
+                            _infoRow('Ref ID', call['ref_id']),
+                            _infoRow('Contact Name', call['contact_name']),
+                            _infoRow('Mobile', call['contact_no']),
+                            _infoRow('Activity', call['call_activity']),
+                            _infoRow('Address', call['address']),
+                            _infoRow('Call Date', _formatDate(call['call_date'] ?? '')),
+                            _infoRow('Follow-up Date', call['followup_date']),
+                            _infoRow('Remarks', call['remarks']),
+                            _infoRow('Client Remarks', call['client_remarks']),
+                            _infoRow('Follow-up Activity', call['followup_activity']),
+                            _infoRow('Services', call['services']),
+                            _infoRow('Email To', call['email_to']),
+                            const SizedBox(height: 20),
+                          ],
                         ),
                       ),
                     ),
-                    const SizedBox(height: 10),
                   ],
                 ),
               );
@@ -584,8 +649,14 @@ class _CallListPageState extends State<CallListPage>
   }
 
   Widget _infoRow(String label, dynamic value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.background.withOpacity(0.3),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.cardBorder.withOpacity(0.3)),
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -594,8 +665,9 @@ class _CallListPageState extends State<CallListPage>
             child: Text(
               "$label:",
               style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF212121),
+                fontWeight: FontWeight.w600,
+                color: AppColors.textSecondary,
+                fontSize: 13,
               ),
             ),
           ),
@@ -605,7 +677,11 @@ class _CallListPageState extends State<CallListPage>
               (value == null || value.toString().trim().isEmpty)
                   ? '-'
                   : value.toString(),
-              style: const TextStyle(color: Color(0xFF424242)),
+              style: const TextStyle(
+                color: AppColors.textPrimary,
+                fontWeight: FontWeight.w500,
+                fontSize: 13,
+              ),
             ),
           ),
         ],
