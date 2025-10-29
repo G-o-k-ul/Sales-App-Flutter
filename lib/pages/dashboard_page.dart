@@ -635,17 +635,17 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     }
   }
 
-  // Updated Profile Dialog with all information
+  // Updated Profile Dialog with Professional Key-Value Layout
   void _showProfileDialog() {
     final dataService = Provider.of<DataService>(context, listen: false);
     
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: AppColors.dialogBackground, // Pastel sky blue background
+        backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         titlePadding: EdgeInsets.zero,
-        contentPadding: const EdgeInsets.all(20),
+        contentPadding: const EdgeInsets.all(24),
         title: Container(
           padding: const EdgeInsets.all(20),
           decoration: const BoxDecoration(
@@ -681,49 +681,15 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildCompactProfileItem(
-                  'Sales Person',
-                  dataService.salesPersonName ?? 'N/A',
-                  Icons.person_outline,
-                  AppColors.success,
-                ),
-                _buildCompactProfileItem(
-                  'Company Name',
-                  dataService.companyName ?? 'N/A',
-                  Icons.business_outlined,
-                  AppColors.primary,
-                ),
-                _buildCompactProfileItem(
-                  'Company Reference',
-                  dataService.companyRefId ?? 'N/A',
-                  Icons.tag_outlined,
-                  const Color(0xFF9C27B0),
-                ),
-                _buildCompactProfileItem(
-                  'Branch',
-                  dataService.branchName ?? 'N/A',
-                  Icons.location_on_outlined,
-                  AppColors.warning,
-                ),
-                _buildCompactProfileItem(
-                  'User ID',
-                  dataService.userId ?? 'N/A',
-                  Icons.badge_outlined,
-                  const Color(0xFFE91E63),
-                ),
-                _buildCompactProfileItem(
-                  'User Name',
-                  dataService.userName ?? 'N/A',
-                  Icons.email_outlined,
-                  const Color(0xFF00BCD4),
-                ),
-                _buildCompactProfileItem(
-                  'Employee Reference',
-                  dataService.employeeRefId ?? 'N/A',
-                  Icons.work_outline,
-                  const Color(0xFF607D8B),
-                ),
+                _buildProfileRow('Sales Person', dataService.salesPersonName ?? 'N/A'),
+                _buildProfileRow('Company Name', dataService.companyName ?? 'N/A'),
+                _buildProfileRow('Company Reference', dataService.companyRefId ?? 'N/A'),
+                _buildProfileRow('Branch', dataService.branchName ?? 'N/A'),
+                _buildProfileRow('User ID', dataService.userId ?? 'N/A'),
+                _buildProfileRow('User Name', dataService.userName ?? 'N/A'),
+                _buildProfileRow('Employee Reference', dataService.employeeRefId ?? 'N/A'),
               ],
             ),
           ),
@@ -744,53 +710,31 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     );
   }
 
-  // Updated Profile Item with color differentiation
-  Widget _buildCompactProfileItem(String label, String value, IconData icon, Color color) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.08),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withOpacity(0.2), width: 1),
-      ),
+  Widget _buildProfileRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8.0),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.15),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(
-              icon, 
-              color: color, 
-              size: 20
+          SizedBox(
+            width: 120,
+            child: Text(
+              '$label:',
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary,
+              ),
             ),
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: color.withOpacity(0.8),
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  value,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    color: AppColors.textPrimary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
+            child: Text(
+              value,
+              style: const TextStyle(
+                fontSize: 14,
+                color: AppColors.textSecondary,
+              ),
             ),
           ),
         ],
@@ -810,7 +754,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     ];
 
     return Drawer(
-      backgroundColor: AppColors.drawerBackground, // Pastel sky blue background
+      backgroundColor: AppColors.drawerBackground,
       child: ListView(
         padding: EdgeInsets.zero,
         children: <Widget>[
@@ -1133,7 +1077,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           colors: [Color(0xFFE8F5E9), Color(0xFFC8E6C9)]
         ),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
+          border: Border.all(
           color: AppColors.success.withOpacity(0.3), 
           width: 1.5
         ),
@@ -1296,36 +1240,34 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     );
   }
 
+  // UPDATED: This widget has been corrected
   Widget _buildCallActivityViewSelector() {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 4),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF5F5F5),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFFE0E0E0)),
-      ),
       child: Row(
         children: [
           Expanded(
             child: GestureDetector(
-              onTap: () => _setViewMode(false), // Week view
+              onTap: () => _setViewMode(false), // Sets isWeeklyView = true
               child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
                 decoration: BoxDecoration(
-                  color: !isWeeklyView ? Colors.white : Colors.transparent,
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(7),
-                    bottomLeft: Radius.circular(7),
+                  border: Border(
+                    bottom: BorderSide(
+                      // Show border when isWeeklyView is TRUE
+                      color: isWeeklyView ? AppColors.primary : Colors.transparent,
+                      width: 3,
+                    ),
                   ),
-                  border: !isWeeklyView ? Border.all(color: AppColors.primary, width: 1.5) : null,
                 ),
                 child: Text(
                   'Week',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: !isWeeklyView ? FontWeight.bold : FontWeight.normal,
-                    color: !isWeeklyView ? AppColors.primary : AppColors.textSecondary,
+                    fontSize: 14,
+                    // Make font bold when isWeeklyView is TRUE
+                    fontWeight: isWeeklyView ? FontWeight.bold : FontWeight.normal,
+                    color: isWeeklyView ? AppColors.primary : AppColors.textSecondary,
                   ),
                 ),
               ),
@@ -1333,24 +1275,26 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           ),
           Expanded(
             child: GestureDetector(
-              onTap: () => _setViewMode(true), // Month view
+              onTap: () => _setViewMode(true), // Sets isWeeklyView = false
               child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
                 decoration: BoxDecoration(
-                  color: isWeeklyView ? Colors.white : Colors.transparent,
-                  borderRadius: const BorderRadius.only(
-                    topRight: Radius.circular(7),
-                    bottomRight: Radius.circular(7),
+                  border: Border(
+                    bottom: BorderSide(
+                      // Show border when isWeeklyView is FALSE
+                      color: !isWeeklyView ? AppColors.primary : Colors.transparent,
+                      width: 3,
+                    ),
                   ),
-                  border: isWeeklyView ? Border.all(color: AppColors.primary, width: 1.5) : null,
                 ),
                 child: Text(
                   'Month',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: isWeeklyView ? FontWeight.bold : FontWeight.normal,
-                    color: isWeeklyView ? AppColors.primary : AppColors.textSecondary,
+                    fontSize: 14,
+                    // Make font bold when isWeeklyView is FALSE
+                    fontWeight: !isWeeklyView ? FontWeight.bold : FontWeight.normal,
+                    color: !isWeeklyView ? AppColors.primary : AppColors.textSecondary,
                   ),
                 ),
               ),
@@ -1361,12 +1305,14 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     );
   }
 
+  // UPDATED: This method has been simplified for clarity
   void _setViewMode(bool isMonthly) {
-    if (isMonthly != isWeeklyView) return; // Already in the correct mode
+    final bool newIsWeeklyView = !isMonthly;
+    if (newIsWeeklyView == isWeeklyView) return; // Already in the correct mode
     
     _closeCallDetails();
     setState(() {
-      isWeeklyView = !isMonthly;
+      isWeeklyView = newIsWeeklyView;
       _barAnimationController.reset();
       _barAnimationController.forward();
     });
@@ -1480,6 +1426,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     }
   }
 
+  // Updated Monthly Calendar with Better Spacing and Today Highlight
   Widget _buildMonthlyBubbleChartContent(DateTime targetMonth, Map<DateTime, int> monthData) {
     final now = DateTime.now();
     final daysInMonth = DateTime(targetMonth.year, targetMonth.month + 1, 0).day;
@@ -1509,7 +1456,23 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
               color: AppColors.textSecondary,
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
+          
+          // Day labels row
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              Text('Sun', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+              Text('Mon', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+              Text('Tue', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+              Text('Wed', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+              Text('Thu', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+              Text('Fri', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+              Text('Sat', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+            ],
+          ),
+          
+          const SizedBox(height: 8),
           
           Expanded(
             child: GridView.builder(
@@ -1536,32 +1499,19 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
               },
             ),
           ),
-          
-          const SizedBox(height: 16),
-          
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              Text('Sun', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
-              Text('Mon', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
-              Text('Tue', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
-              Text('Wed', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
-              Text('Thu', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
-              Text('Fri', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
-              Text('Sat', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
-            ],
-          ),
         ],
       ),
     );
   }
 
+  // Updated Bubble Day - Only Show Date Number, Highlight Today
   Widget _buildImprovedBubbleDay(int day, int calls, int maxCalls, bool isToday, DateTime date) {
     if (calls == 0) {
       return Container(
         decoration: BoxDecoration(
-          color: isToday ? Colors.grey[200] : Colors.transparent,
+          color: isToday ? AppColors.primary.withOpacity(0.1) : Colors.transparent,
           shape: BoxShape.circle,
+          border: isToday ? Border.all(color: AppColors.primary, width: 2) : null,
         ),
         child: Center(
           child: Text(
@@ -1596,6 +1546,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
         decoration: BoxDecoration(
           color: bubbleColor,
           shape: BoxShape.circle,
+          border: isToday ? Border.all(color: AppColors.primaryDark, width: 2) : null,
           boxShadow: [
             BoxShadow(
               color: bubbleColor.withOpacity(0.4),
@@ -1605,39 +1556,27 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           ],
         ),
         child: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                day.toString(),
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: isToday ? FontWeight.bold : FontWeight.w600,
-                  fontSize: bubbleSize > 40 ? 12 : 10,
-                ),
-              ),
-              if (bubbleSize > 35)
-                Text(
-                  calls.toString(),
-                  style: TextStyle(
-                    color: Colors.white.withOpacity(0.9),
-                    fontSize: bubbleSize > 40 ? 10 : 8,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-            ],
+          child: Text(
+            day.toString(),
+            style: TextStyle(
+              color: Colors.white,
+              fontWeight: isToday ? FontWeight.bold : FontWeight.w600,
+              fontSize: 14,
+            ),
           ),
         ),
       ),
     );
   }
 
+  // Updated Weekly Bar Chart - Orange for Today, Gray for Future
   Widget _buildWeeklyBarChartContent(List<CallDataPoint> weekData) {
     if (weekData.isEmpty) {
       return _buildEmptyChart('No call data available', Icons.bar_chart);
     }
 
     final maxCalls = weekData.fold<int>(0, (max, item) => item.calls > max ? item.calls : max);
+    final today = DateTime.now();
     
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1646,10 +1585,11 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
         crossAxisAlignment: CrossAxisAlignment.end,
         children: weekData.map((dataPoint) {
           final barHeight = maxCalls > 0 ? (dataPoint.calls / maxCalls) * 60.0 : 0.0;
+          final isFuture = dataPoint.date.isAfter(DateTime(today.year, today.month, today.day));
           
           return Expanded(
             child: GestureDetector(
-              onTap: dataPoint.calls > 0 ? () => _onDateSelected(dataPoint.date) : null,
+              onTap: dataPoint.calls > 0 && !isFuture ? () => _onDateSelected(dataPoint.date) : null,
               child: Container(
                 color: Colors.transparent,
                 padding: const EdgeInsets.symmetric(vertical: 4),
@@ -1661,7 +1601,11 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
                       style: TextStyle(
                         fontSize: 9, 
                         fontWeight: FontWeight.bold, 
-                        color: dataPoint.isToday ? const Color(0xFFE65100) : AppColors.textSecondary
+                        color: dataPoint.isToday 
+                          ? const Color(0xFFE65100) 
+                          : isFuture 
+                            ? Colors.grey[400]
+                            : AppColors.textSecondary
                       )
                     ),
                     const SizedBox(height: 4),
@@ -1676,13 +1620,23 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
                           width: 16.0,
                           height: animatedHeight.clamp(2.0, 60.0),
                           decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: dataPoint.isToday 
-                                  ? [const Color(0xFFFFB74D), AppColors.warning]
-                                  : [AppColors.accent, AppColors.primary],
-                              begin: Alignment.bottomCenter,
-                              end: Alignment.topCenter,
-                            ),
+                            gradient: dataPoint.isToday 
+                                ? const LinearGradient(
+                                    colors: [Color(0xFFFFB74D), Color(0xFFFF9800)],
+                                    begin: Alignment.bottomCenter,
+                                    end: Alignment.topCenter,
+                                  )
+                                : isFuture
+                                  ? LinearGradient(
+                                      colors: [Colors.grey[300]!, Colors.grey[400]!],
+                                      begin: Alignment.bottomCenter,
+                                      end: Alignment.topCenter,
+                                    )
+                                  : const LinearGradient(
+                                      colors: [AppColors.accent, AppColors.primary],
+                                      begin: Alignment.bottomCenter,
+                                      end: Alignment.topCenter,
+                                    ),
                             borderRadius: const BorderRadius.all(Radius.circular(3)),
                           ),
                         );
@@ -1694,7 +1648,11 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
                       style: TextStyle(
                         fontSize: 9, 
                         fontWeight: dataPoint.isToday ? FontWeight.bold : FontWeight.normal, 
-                        color: dataPoint.isToday ? const Color(0xFFE65100) : AppColors.textSecondary
+                        color: dataPoint.isToday 
+                          ? const Color(0xFFE65100) 
+                          : isFuture 
+                            ? Colors.grey[400]
+                            : AppColors.textSecondary
                       )
                     ),
                   ],
