@@ -122,9 +122,43 @@ class _OutstandingsListPageState extends State<OutstandingsListPage>
     return Colors.green;
   }
 
-  void _logout() {
-    dataService.clearSession();
-    Navigator.pushReplacementNamed(context, '/login');
+  void _logout(BuildContext context) {
+    final dataService = Provider.of<DataService>(context, listen: false);
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        content: const Text(
+          'Are you sure you want to logout?', 
+          style: TextStyle(color: Colors.black87, fontSize: 16)
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context), 
+            child: const Text(
+              'Cancel', 
+              style: TextStyle(color: Color(0xFF546E7A))
+            )
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(context);
+              await dataService.clearSession();
+              if (mounted) Navigator.pushReplacementNamed(context, '/login');
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFE53935),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8)
+              ),
+            ),
+            child: const Text('Logout'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -187,31 +221,14 @@ class _OutstandingsListPageState extends State<OutstandingsListPage>
                   style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
             ],
           ),
-          GestureDetector(
-            onTap: () {
-              showDialog(
-                context: context,
-                builder: (context) => AlertDialog(
-                  backgroundColor: Colors.white,
-                  content: Text('Are you sure you want to logout?', style: TextStyle(color: Color(0xFF212121))), // Charcoal Gray
-                  actions: [
-                    TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-                    TextButton(
-                      onPressed: () {
-                        Navigator.pop(context);
-                        _logout();
-                      },
-                      child: const Text('Logout'),
-                    ),
-                  ],
-                ),
-              );
-            },
-            child: CircleAvatar(
-              radius: 20,
-              backgroundColor: Colors.white,
-              child: Icon(Icons.person, color: Colors.blue[900], size: 26),
+          IconButton(
+            onPressed: () => _logout(context),
+            icon: const Icon(
+              Icons.logout,
+              color: Colors.white,
+              size: 24,
             ),
+            tooltip: 'Logout',
           ),
         ],
       ),

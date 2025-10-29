@@ -204,6 +204,45 @@ class _ClientListPageState extends State<ClientListPage>
     );
   }
 
+  void _logout(BuildContext context) {
+    final dataService = Provider.of<DataService>(context, listen: false);
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        content: const Text(
+          'Are you sure you want to logout?', 
+          style: TextStyle(color: Colors.black87, fontSize: 16)
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context), 
+            child: const Text(
+              'Cancel', 
+              style: TextStyle(color: Color(0xFF546E7A))
+            )
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(context);
+              await dataService.clearSession();
+              if (mounted) Navigator.pushReplacementNamed(context, '/login');
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFE53935),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8)
+              ),
+            ),
+            child: const Text('Logout'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   void dispose() {
     _animationController.dispose();
@@ -262,30 +301,14 @@ class _ClientListPageState extends State<ClientListPage>
                   style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
             ],
           ),
-          GestureDetector(
-            onTap: () {
-              showDialog(
-                context: context,
-                builder: (context) => AlertDialog(
-                  backgroundColor: Colors.white,
-                  content: Text('Are you sure you want to logout?', style: TextStyle(color: Color(0xFF212121))), // Charcoal Gray
-                  actions: [
-                    TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-                    TextButton(
-                        onPressed: () {
-                          Navigator.pop(context);
-                          Navigator.pushReplacementNamed(context, '/login');
-                        },
-                        child: const Text('Logout')),
-                  ],
-                ),
-              );
-            },
-            child: CircleAvatar(
-              radius: 20,
-              backgroundColor: Colors.white,
-              child: Icon(Icons.person, color: Colors.blue[900], size: 26),
+          IconButton(
+            onPressed: () => _logout(context),
+            icon: const Icon(
+              Icons.logout,
+              color: Colors.white,
+              size: 24,
             ),
+            tooltip: 'Logout',
           ),
         ],
       ),
@@ -474,22 +497,16 @@ class _ClientListPageState extends State<ClientListPage>
                     ),
                     const SizedBox(height: 15),
                     
-                    // Client Name with Status
+                    // Client Name only (status chip removed)
                     Center(
-                      child: Column(
-                        children: [
-                          Text(
-                            client['client_name'] ?? 'N/A',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.blueAccent,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          _getStatusChip(client['record_status'] ?? 'ACTIVE'),
-                        ],
+                      child: Text(
+                        client['client_name'] ?? 'N/A',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.blueAccent,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 20),

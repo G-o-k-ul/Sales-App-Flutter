@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../services/data_service.dart';
 import 'call_entry_page.dart';
 import 'dashboard_page.dart';
@@ -193,6 +194,50 @@ class _CallListPageState extends State<CallListPage>
     }
   }
 
+  void _logout(BuildContext context) {
+    final dataService = Provider.of<DataService>(context, listen: false);
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        content: const Text(
+          'Are you sure you want to logout?', 
+          style: TextStyle(color: Colors.black87, fontSize: 16)
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context), 
+            child: const Text(
+              'Cancel', 
+              style: TextStyle(color: Color(0xFF546E7A))
+            )
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(context);
+              await dataService.clearSession();
+              if (mounted) Navigator.pushReplacementNamed(context, '/login');
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFE53935),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8)
+              ),
+            ),
+            child: const Text('Logout'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _navigateTo(BuildContext context, String routeName) {
+    Navigator.pop(context);
+    Navigator.pushNamed(context, routeName);
+  }
+
   @override
   void dispose() {
     _animationController.dispose();
@@ -254,10 +299,14 @@ class _CallListPageState extends State<CallListPage>
                       fontSize: 18)),
             ],
           ),
-          CircleAvatar(
-            radius: 20,
-            backgroundColor: Colors.white,
-            child: Icon(Icons.person, color: Colors.blue[900], size: 26),
+          IconButton(
+            onPressed: () => _logout(context),
+            icon: const Icon(
+              Icons.logout,
+              color: Colors.white,
+              size: 24,
+            ),
+            tooltip: 'Logout',
           ),
         ],
       ),

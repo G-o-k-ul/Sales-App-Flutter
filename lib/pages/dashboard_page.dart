@@ -1,11 +1,32 @@
 import 'dart:ui' as ui;
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:provider/provider.dart';
 import 'package:table_calendar/table_calendar.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import '../services/data_service.dart';
+
+// Color Constants
+class AppColors {
+  static const Color primary = Color(0xFF1565C0);
+  static const Color primaryDark = Color(0xFF0D47A1);
+  static const Color secondary = Color(0xFF42A5F5);
+  static const Color accent = Color(0xFF64B5F6);
+  static const Color background = Color(0xFFE8F4FD);
+  static const Color surface = Color(0xFFE1F4FD);
+  static const Color cardBorder = Color(0xFFB3E5FC);
+  static const Color textPrimary = Color(0xFF263238);
+  static const Color textSecondary = Color(0xFF546E7A);
+  static const Color error = Color(0xFFE53935);
+  static const Color success = Color(0xFF4CAF50);
+  static const Color warning = Color(0xFFFF9800);
+  
+  // Pastel Sky Blue for consistent drawer and dialog backgrounds
+  static const Color drawerBackground = Color(0xFFE8F4FD);
+  static const Color dialogBackground = Color(0xFFE8F4FD);
+}
+
 class CallDataPoint {
   final DateTime date;
   final int calls;
@@ -20,14 +41,35 @@ class CallDataPoint {
   });
 
   factory CallDataPoint.fromMap(Map<String, dynamic> map) {
+    final validatedMap = _validateApiResponse(map);
     return CallDataPoint(
-      date: DateTime.tryParse(map['date']?.toString() ?? '') ?? DateTime.now(),
-      calls: map['calls'] as int? ?? 0,
-      label: map['day']?.toString() ?? '',
-      isToday: map['isToday'] as bool? ?? false,
+      date: _parseDateTime(validatedMap['date']?.toString()) ?? DateTime.now(),
+      calls: validatedMap['calls'] as int? ?? 0,
+      label: validatedMap['day']?.toString() ?? '',
+      isToday: validatedMap['isToday'] as bool? ?? false,
     );
   }
+
+  static Map<String, dynamic> _validateApiResponse(Map<String, dynamic> response) {
+    final validated = <String, dynamic>{};
+    validated['date'] = response['date']?.toString() ?? '';
+    validated['calls'] = (response['calls'] is int) ? response['calls'] : 0;
+    validated['day'] = response['day']?.toString() ?? '';
+    validated['isToday'] = response['isToday'] is bool ? response['isToday'] : false;
+    return validated;
+  }
+
+  static DateTime? _parseDateTime(String? dateValue) {
+    if (dateValue == null || dateValue.isEmpty) return DateTime.now();
+    try {
+      return DateTime.parse(dateValue);
+    } catch (e) {
+      debugPrint('Error parsing date: $dateValue - $e');
+      return DateTime.now();
+    }
+  }
 }
+
 class CallItem {
   final String refId;
   final String clientName;
@@ -64,7 +106,7 @@ class CallItem {
     try {
       return DateTime.parse(dateValue.toString());
     } catch (e) {
-      debugPrint('Error parsing date: $dateValue');
+      debugPrint('Error parsing call date: $dateValue - $e');
       return null;
     }
   }
@@ -89,13 +131,45 @@ class FollowupItem {
 
   factory FollowupItem.fromMap(Map<String, dynamic> map) {
     return FollowupItem(
-      id: map['id']?.toString() ?? '',
-      clientName: map['clientName']?.toString() ?? 'Unknown',
-      date: DateTime.tryParse(map['date']?.toString() ?? '') ?? DateTime.now(),
-      activity: map['activity']?.toString() ?? '',
-      priority: map['priority']?.toString() ?? 'medium',
+      id: map['id']?.toString() ?? DateTime.now().millisecondsSinceEpoch.toString(),
+      clientName: map['clientName']?.toString() ?? map['Client']?.toString() ?? 'Unknown',
+      date: _parseDateSafely(map['date']?.toString() ?? map['followup date']?.toString()),
+      activity: map['activity']?.toString() ?? map['followup activity']?.toString() ?? '',
+      priority: map['priority']?.toString() ?? map['Priority']?.toString() ?? 'medium',
       status: map['status']?.toString() ?? 'pending',
     );
+  }
+
+  static DateTime _parseDateSafely(String? dateStr) {
+    if (dateStr == null || dateStr.isEmpty || dateStr == 'null') {
+      return DateTime.now();
+    }
+
+    try {
+      if (dateStr.contains('-') && dateStr.length <= 11) {
+        final parts = dateStr.split('-');
+        if (parts.length == 3) {
+          final day = int.parse(parts[0]);
+          final monthStr = parts[1].toUpperCase();
+          final year = int.parse(parts[2]);
+          
+          const monthMap = {
+            'JAN': 1, 'FEB': 2, 'MAR': 3, 'APR': 4, 'MAY': 5, 'JUN': 6,
+            'JUL': 7, 'AUG': 8, 'SEP': 9, 'OCT': 10, 'NOV': 11, 'DEC': 12
+          };
+          
+          final month = monthMap[monthStr] ?? 1;
+          final fullYear = year < 100 ? 2000 + year : year;
+          return DateTime(fullYear, month, day);
+        }
+      } else {
+        return DateTime.parse(dateStr);
+      }
+    } catch (e) {
+      debugPrint('Error parsing followup date: $dateStr - $e');
+    }
+    
+    return DateTime.now();
   }
 
   bool get isOverdue {
@@ -114,48 +188,9 @@ class FollowupItem {
 
   bool get isUpcoming {
     final today = DateTime.now();
-    final weekFromNow = today.add(Duration(days: 7));
+    final weekFromNow = today.add(const Duration(days: 7));
     return date.isAfter(today) && date.isBefore(weekFromNow);
   }
-}
-class DashboardCache {
-  static final Map<String, CachedData> _cache = {};
-  static const Duration defaultTTL = Duration(minutes: 5);
-
-  static void set<T>(String key, T data, {Duration? ttl}) {
-    _cache[key] = CachedData(
-      data: data,
-      timestamp: DateTime.now(),
-      ttl: ttl ?? defaultTTL,
-    );
-  }
-
-  static T? get<T>(String key) {
-    final cached = _cache[key];
-    if (cached == null || cached.isExpired) {
-      _cache.remove(key);
-      return null;
-    }
-    return cached.data as T?;
-  }
-
-  static void clear() {
-    _cache.clear();
-  }
-}
-
-class CachedData {
-  final dynamic data;
-  final DateTime timestamp;
-  final Duration ttl;
-
-  CachedData({
-    required this.data,
-    required this.timestamp,
-    required this.ttl,
-  });
-
-  bool get isExpired => DateTime.now().isAfter(timestamp.add(ttl));
 }
 
 enum UrgencyLevel { none, low, medium, high, critical }
@@ -240,15 +275,7 @@ class SmartReminderSystem {
     }
   }
 }
-extension SafeFirstWhere<T> on List<T> {
-  T? safeFirstWhere(bool Function(T) test) {
-    try {
-      return firstWhere(test);
-    } catch (e) {
-      return null;
-    }
-  }
-}
+
 class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key});
 
@@ -270,7 +297,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
   
   // Call data
   List<CallDataPoint> callData = [];
-  List<CallDataPoint> monthlyCallData = [];
   Map<DateTime, int> dailyCallData = {};
   bool isLoadingCalls = true;
   
@@ -278,6 +304,10 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
   bool hasDataLoaded = false;
   bool isRefreshing = false;
   String? errorMessage;
+  
+  // Connectivity
+  bool _isOnline = true;
+  late StreamSubscription<ConnectivityResult> _connectivitySubscription;
   
   // View state
   bool isWeeklyView = true;
@@ -308,6 +338,12 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
   // Debouncing
   Timer? _refreshDebounce;
 
+  // Chart data for PageView
+  Map<int, List<CallDataPoint>> _weeklyChartData = {};
+  Map<int, Map<DateTime, int>> _monthlyChartData = {};
+  int _currentWeekIndex = 1000; // Start in middle for infinite scrolling
+  int _currentMonthIndex = 1000; // Start in middle for infinite scrolling
+
   static DateTime _getCurrentWeekStart() {
     final now = DateTime.now();
     final weekday = now.weekday % 7;
@@ -319,13 +355,14 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     super.initState();
     _initializeControllers();
     _initializeAnimations();
+    _initializeConnectivity();
     _initializeDashboard();
   }
 
   void _initializeControllers() {
     _scrollController = ScrollController();
-    _weeklyPageController = PageController(initialPage: 1000);
-    _monthlyPageController = PageController(initialPage: 1000);
+    _weeklyPageController = PageController(initialPage: _currentWeekIndex);
+    _monthlyPageController = PageController(initialPage: _currentMonthIndex);
     _calendarFormat = CalendarFormat.month;
     _selectedDay = DateTime.now();
   }
@@ -355,6 +392,23 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     );
   }
 
+  void _initializeConnectivity() {
+    _connectivitySubscription = Connectivity().onConnectivityChanged.listen((ConnectivityResult result) {
+      setState(() {
+        _isOnline = result != ConnectivityResult.none;
+      });
+    });
+    
+    _checkConnectivity();
+  }
+
+  Future<void> _checkConnectivity() async {
+    final connectivityResult = await Connectivity().checkConnectivity();
+    setState(() {
+      _isOnline = connectivityResult != ConnectivityResult.none;
+    });
+  }
+
   Future<void> _initializeDashboard() async {
     await _loadUserData();
     if (!mounted) return;
@@ -372,47 +426,69 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     _pulseController.dispose();
     _barAnimationController.dispose();
     _detailsAnimationController.dispose();
+    _connectivitySubscription.cancel();
     _refreshDebounce?.cancel();
     super.dispose();
   }
+
+  Widget _buildWithErrorBoundary(Widget child) {
+    return Builder(
+      builder: (context) {
+        try {
+          return child;
+        } catch (e) {
+          debugPrint('Error in widget: $e');
+          return _buildErrorWidget('An unexpected error occurred');
+        }
+      },
+    );
+  }
+
+  Widget _buildErrorWidget(String error) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.error_outline, size: 48, color: AppColors.error),
+          const SizedBox(height: 12),
+          Text(
+            error,
+            style: const TextStyle(color: AppColors.error, fontSize: 14),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 12),
+          ElevatedButton(
+            onPressed: _refreshDashboard,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Retry'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _loadUserData() async {
     if (!mounted) return;
     
-    final cacheKey = 'user_data';
-    final cachedData = DashboardCache.get<Map<String, String>>(cacheKey);
-    
-    if (cachedData != null) {
-      setState(() {
-        salesPersonName = cachedData['salesPersonName'] ?? 'Sales Person';
-        companyName = cachedData['companyName'] ?? 'Company';
-        branchName = cachedData['branchName'] ?? 'Branch';
-        hasDataLoaded = true;
-      });
-      return;
-    }
-
     try {
       final dataService = Provider.of<DataService>(context, listen: false);
       await dataService.loadSession();
       
       if (mounted) {
-        final userData = {
-          'salesPersonName': dataService.salesPersonName ?? 'Sales Person',
-          'companyName': dataService.companyName ?? 'Company',
-          'branchName': dataService.branchName ?? 'Branch',
-        };
-        
-        DashboardCache.set(cacheKey, userData);
-        
         setState(() {
-          salesPersonName = userData['salesPersonName']!;
-          companyName = userData['companyName']!;
-          branchName = userData['branchName']!;
+          salesPersonName = dataService.salesPersonName ?? 'Sales Person';
+          companyName = dataService.companyName ?? 'Company';
+          branchName = dataService.branchName ?? 'Branch';
           hasDataLoaded = true;
           errorMessage = null;
         });
       }
     } catch (e) {
+      debugPrint('Error loading user data: $e');
       if (mounted) {
         setState(() {
           hasDataLoaded = true;
@@ -432,10 +508,25 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     
     try {
       final dataService = Provider.of<DataService>(context, listen: false);
-      final followups = await dataService.getFollowupData();
+      
+      const fromDate = '01-SEP-25';
+      const toDate = '31-OCT-25';
+
+      debugPrint('=== DASHBOARD FOLLOWUP LOAD ===');
+      debugPrint('From Date: $fromDate');
+      debugPrint('To Date: $toDate');
+      
+      final followups = await dataService.getFollowups(
+        fromDate: fromDate,
+        toDate: toDate,
+      );
+
+      debugPrint('Dashboard followups received: ${followups.length}');
       
       if (mounted) {
-        final followupItems = followups.map((e) => FollowupItem.fromMap(e)).toList();
+        final followupItems = followups.map((item) => FollowupItem.fromMap(item)).toList();
+        
+        debugPrint('Dashboard mapped followup items: ${followupItems.length}');
         
         setState(() {
           followupData = followupItems;
@@ -443,11 +534,12 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
         });
       }
     } catch (e) {
+      debugPrint('Error loading followup data for dashboard: $e');
       if (mounted) {
         setState(() {
           followupData = [];
           isLoadingFollowups = false;
-          errorMessage = 'Failed to load followup data';
+          errorMessage = _isOnline ? 'Failed to load followup data' : 'No internet connection';
         });
       }
     }
@@ -465,42 +557,318 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
       final dataService = Provider.of<DataService>(context, listen: false);
       final results = await Future.wait([
         dataService.getWeeklyCallData(currentWeekStart),
-        dataService.getMonthlyCallSummary(currentMonth),
-        _loadDailyCallData(currentMonth),
+        dataService.getDailyCallData(currentMonth),
       ]);
       
       if (mounted) {
         setState(() {
           callData = (results[0] as List<Map<String, dynamic>>)
               .map((e) => CallDataPoint.fromMap(e)).toList();
-          monthlyCallData = (results[1] as List<Map<String, dynamic>>)
-              .map((e) => CallDataPoint.fromMap(e)).toList();
-          dailyCallData = results[2] as Map<DateTime, int>;
+          dailyCallData = results[1] as Map<DateTime, int>;
+          
+          // Cache the data for PageView
+          _weeklyChartData[_currentWeekIndex] = callData;
+          _monthlyChartData[_currentMonthIndex] = dailyCallData;
+          
           isLoadingCalls = false;
         });
       }
     } catch (e) {
+      debugPrint('Error loading call data: $e');
       if (mounted) {
         setState(() {
           callData = [];
-          monthlyCallData = [];
           dailyCallData = {};
           isLoadingCalls = false;
-          errorMessage = 'Failed to load call data';
+          errorMessage = _isOnline ? 'Failed to load call data' : 'No internet connection';
         });
       }
     }
   }
 
-  Future<Map<DateTime, int>> _loadDailyCallData(DateTime month) async {
+  // Load data for specific week index
+  Future<void> _loadWeeklyDataForIndex(int index) async {
+    if (_weeklyChartData.containsKey(index)) return;
+    
     try {
       final dataService = Provider.of<DataService>(context, listen: false);
-      final dailyData = await dataService.getDailyCallData(month);
-      return dailyData;
+      final weekOffset = index - _currentWeekIndex;
+      final weekStart = currentWeekStart.add(Duration(days: weekOffset * 7));
+      
+      // Prevent future weeks
+      if (weekStart.isAfter(_getCurrentWeekStart())) return;
+      
+      final weeklyData = await dataService.getWeeklyCallData(weekStart);
+      
+      if (mounted) {
+        setState(() {
+          _weeklyChartData[index] = weeklyData.map((e) => CallDataPoint.fromMap(e)).toList();
+        });
+      }
     } catch (e) {
-      return {};
+      debugPrint('Error loading weekly data for index $index: $e');
     }
   }
+
+  // Load data for specific month index
+  Future<void> _loadMonthlyDataForIndex(int index) async {
+    if (_monthlyChartData.containsKey(index)) return;
+    
+    try {
+      final dataService = Provider.of<DataService>(context, listen: false);
+      final monthOffset = index - _currentMonthIndex;
+      final monthStart = DateTime(currentMonth.year, currentMonth.month + monthOffset, 1);
+      
+      // Prevent future months
+      final currentMonthStart = DateTime(DateTime.now().year, DateTime.now().month, 1);
+      if (monthStart.isAfter(currentMonthStart)) return;
+      
+      final monthlyData = await dataService.getDailyCallData(monthStart);
+      
+      if (mounted) {
+        setState(() {
+          _monthlyChartData[index] = monthlyData;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error loading monthly data for index $index: $e');
+    }
+  }
+
+  // Updated Profile Dialog with all information
+  void _showProfileDialog() {
+    final dataService = Provider.of<DataService>(context, listen: false);
+    
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppColors.dialogBackground, // Pastel sky blue background
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        titlePadding: EdgeInsets.zero,
+        contentPadding: const EdgeInsets.all(20),
+        title: Container(
+          padding: const EdgeInsets.all(20),
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [AppColors.primary, AppColors.primaryDark],
+            ),
+            borderRadius: BorderRadius.only(
+              topLeft: Radius.circular(16),
+              topRight: Radius.circular(16),
+            ),
+          ),
+          child: const Row(
+            children: [
+              CircleAvatar(
+                backgroundColor: Colors.white,
+                radius: 20,
+                child: Icon(Icons.person, color: AppColors.primary, size: 24),
+              ),
+              SizedBox(width: 12),
+              Text(
+                'Profile Information',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+        ),
+        content: Container(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildCompactProfileItem(
+                  'Sales Person',
+                  dataService.salesPersonName ?? 'N/A',
+                  Icons.person_outline,
+                  AppColors.success,
+                ),
+                _buildCompactProfileItem(
+                  'Company Name',
+                  dataService.companyName ?? 'N/A',
+                  Icons.business_outlined,
+                  AppColors.primary,
+                ),
+                _buildCompactProfileItem(
+                  'Company Reference',
+                  dataService.companyRefId ?? 'N/A',
+                  Icons.tag_outlined,
+                  const Color(0xFF9C27B0),
+                ),
+                _buildCompactProfileItem(
+                  'Branch',
+                  dataService.branchName ?? 'N/A',
+                  Icons.location_on_outlined,
+                  AppColors.warning,
+                ),
+                _buildCompactProfileItem(
+                  'User ID',
+                  dataService.userId ?? 'N/A',
+                  Icons.badge_outlined,
+                  const Color(0xFFE91E63),
+                ),
+                _buildCompactProfileItem(
+                  'User Name',
+                  dataService.userName ?? 'N/A',
+                  Icons.email_outlined,
+                  const Color(0xFF00BCD4),
+                ),
+                _buildCompactProfileItem(
+                  'Employee Reference',
+                  dataService.employeeRefId ?? 'N/A',
+                  Icons.work_outline,
+                  const Color(0xFF607D8B),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text(
+              'Close',
+              style: TextStyle(
+                color: AppColors.primary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Updated Profile Item with color differentiation
+  Widget _buildCompactProfileItem(String label, String value, IconData icon, Color color) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withOpacity(0.2), width: 1),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: color.withOpacity(0.15),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(
+              icon, 
+              color: color, 
+              size: 20
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: color.withOpacity(0.8),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Updated Drawer with pastel sky blue background
+  Widget _buildDrawer() {
+    final items = [
+      ['Call List', '/callList', FontAwesomeIcons.phone, AppColors.primary],
+      ['Call Entry', '/callEntry', FontAwesomeIcons.phoneVolume, AppColors.success],
+      ['Client List', '/clientList', FontAwesomeIcons.users, AppColors.warning],
+      ['Client Create', '/clientCreate', FontAwesomeIcons.userPlus, const Color(0xFF651FFF)],
+      ['Outstandings', '/outstandings', FontAwesomeIcons.wallet, const Color(0xFF00B8D4)],
+      ['Follow-up', '/followupList', FontAwesomeIcons.solidFlag, AppColors.error],
+    ];
+
+    return Drawer(
+      backgroundColor: AppColors.drawerBackground, // Pastel sky blue background
+      child: ListView(
+        padding: EdgeInsets.zero,
+        children: <Widget>[
+          UserAccountsDrawerHeader(
+            accountName: Text(
+              salesPersonName, 
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)
+            ),
+            accountEmail: Text('$companyName • $branchName'),
+            currentAccountPicture: const CircleAvatar(
+              backgroundColor: Colors.white, 
+              child: Icon(Icons.person, size: 40, color: AppColors.primaryDark)
+            ),
+            decoration: const BoxDecoration(color: AppColors.primary),
+          ),
+          
+          // Navigation Items
+          ...items.map((item) => ListTile(
+            leading: Icon(
+              item[2] as IconData, 
+              color: AppColors.primaryDark, 
+              size: 20
+            ),
+            title: Text(
+              item[0] as String,
+              style: const TextStyle(color: AppColors.textPrimary),
+            ),
+            onTap: () => _navigateTo(context, item[1] as String),
+          )),
+          
+          const Divider(color: AppColors.cardBorder),
+          
+          // Profile (Direct menu item)
+          ListTile(
+            leading: const Icon(Icons.person_outline, color: AppColors.primaryDark, size: 20),
+            title: const Text('Profile', style: TextStyle(color: AppColors.textPrimary)),
+            onTap: () {
+              Navigator.pop(context);
+              _showProfileDialog();
+            },
+          ),
+          
+          const Divider(color: AppColors.cardBorder),
+          
+          // Logout
+          ListTile(
+            leading: const Icon(Icons.logout, color: AppColors.error),
+            title: const Text('Logout', style: TextStyle(color: AppColors.textPrimary)),
+            onTap: () {
+              Navigator.pop(context);
+              _logout(context);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget buildDashboardItem(
     BuildContext context, 
     String label, 
@@ -516,28 +884,27 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
         color: Colors.transparent,
         child: InkWell(
           onTap: () => Navigator.pushNamed(context, route),
-          borderRadius: BorderRadius.circular(8), // Reduced border radius
+          borderRadius: BorderRadius.circular(12),
           splashColor: color.withOpacity(0.2),
           child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4), // Reduced padding
-            // NO SEPARATE BACKGROUND - Icons directly on page background
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(
                   iconData, 
-                  size: iconSize * 0.6, // REDUCED ICON SIZE (was 0.9)
+                  size: iconSize * 0.8,
                   color: color,
                 ),
-                SizedBox(height: iconSize * 0.12), // Reduced spacing
+                SizedBox(height: iconSize * 0.15),
                 Text(
                   label,
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 10, // Reduced font size
+                  style: const TextStyle(
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF263238),
+                    color: AppColors.textPrimary,
                     letterSpacing: 0.1,
                   ),
                   maxLines: 2,
@@ -554,1008 +921,56 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
   int _getCrossAxisCount(double width) {
     if (width < 600) return 3;
     if (width < 900) return 4;
-    return 6; // INCREASED CROSS AXIS COUNT for more compact grid
-  }
-  Widget _buildMonthlyCalendarView() {
-    // ALWAYS SHOW CALENDAR - EVEN IF NO DATA
-    const int basePageIndex = 1000;
-    
-    return Container(
-      height: 350,
-      child: PageView.builder(
-        controller: _monthlyPageController,
-        onPageChanged: (page) => _onMonthPageChanged(page, basePageIndex),
-        itemBuilder: (context, pageIndex) {
-          return _buildMonthlyCalendarContent();
-        },
-      ),
-    );
+    return 6;
   }
 
-  Widget _buildMonthlyCalendarContent() {
-    return TableCalendar<int>(
-      firstDay: DateTime(currentMonth.year, currentMonth.month, 1),
-      lastDay: DateTime(currentMonth.year, currentMonth.month + 1, 0),
-      focusedDay: _focusedDay,
-      calendarFormat: _calendarFormat,
-      eventLoader: (day) {
-        final normalizedDay = DateTime(day.year, day.month, day.day);
-        final calls = dailyCallData[normalizedDay];
-        return calls != null ? [calls] : [];
-      },
-      startingDayOfWeek: StartingDayOfWeek.sunday,
-      selectedDayPredicate: (day) => _isSameDay(_selectedDay!, day),
-      onDaySelected: (selectedDay, focusedDay) {
-        setState(() {
-          _selectedDay = selectedDay;
-          _focusedDay = focusedDay;
-        });
-      },
-      onPageChanged: (focusedDay) {
-        setState(() {
-          _focusedDay = focusedDay;
-          currentMonth = DateTime(focusedDay.year, focusedDay.month, 1);
-        });
-        _refreshMonthlyData();
-      },
-      calendarStyle: CalendarStyle(
-        outsideDaysVisible: false,
-        weekendTextStyle: TextStyle(color: Color(0xFF616161)),
-        holidayTextStyle: TextStyle(color: Color(0xFFE57373)),
-        defaultTextStyle: TextStyle(color: Color(0xFF424242)),
-        todayDecoration: BoxDecoration(
-          color: Color(0xFF42A5F5),
-          shape: BoxShape.circle,
-        ),
-        selectedDecoration: BoxDecoration(
-          color: Color(0xFF1E88E5),
-          shape: BoxShape.circle,
-        ),
-        markerDecoration: BoxDecoration(
-          color: Colors.transparent,
-        ),
-      ),
-      calendarBuilders: CalendarBuilders(
-        defaultBuilder: (context, date, _) {
-          return _buildCalendarDay(date, false, false);
-        },
-        todayBuilder: (context, date, _) {
-          return _buildCalendarDay(date, true, false);
-        },
-        selectedBuilder: (context, date, _) {
-          return _buildCalendarDay(date, false, true);
-        },
-      ),
-      headerStyle: HeaderStyle(
-        formatButtonVisible: false,
-        titleCentered: true,
-        leftChevronVisible: false,
-        rightChevronVisible: false,
-        titleTextStyle: TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
-          color: Color(0xFF263238),
-        ),
-      ),
-      daysOfWeekStyle: DaysOfWeekStyle(
-        weekdayStyle: TextStyle(
-          color: Color(0xFF546E7A),
-          fontWeight: FontWeight.w600,
-          fontSize: 12,
-        ),
-        weekendStyle: TextStyle(
-          color: Color(0xFF546E7A),
-          fontWeight: FontWeight.w600,
-          fontSize: 12,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCalendarDay(DateTime date, bool isToday, bool isSelected) {
-    final normalizedDate = DateTime(date.year, date.month, date.day);
-    final calls = dailyCallData[normalizedDate] ?? 0;
-    
-    Color textColor = Color(0xFF424242);
-    Color? backgroundColor;
-    
-    if (isToday) {
-      backgroundColor = Color(0xFF42A5F5);
-      textColor = Colors.white;
-    } else if (isSelected) {
-      backgroundColor = Color(0xFF1E88E5);
-      textColor = Colors.white;
-    }
-    
-    return GestureDetector(
-      onTap: calls > 0 ? () => _onDateSelected(date) : null,
-      child: Container(
-        margin: EdgeInsets.all(2),
-        decoration: BoxDecoration(
-          color: backgroundColor,
-          shape: BoxShape.circle,
-        ),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Text(
-              '${date.day}',
-              style: TextStyle(
-                color: textColor,
-                fontWeight: FontWeight.w500,
-                fontSize: 14,
-              ),
-            ),
-            if (calls > 0)
-              _buildActivityBubble(calls, isToday || isSelected),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildActivityBubble(int calls, bool isHighlighted) {
-    // LARGER BUBBLE SIZE as requested earlier
-    double bubbleSize = (calls / 8.0).clamp(0.6, 1.5) * 18 + 12;
-    
-    // DARK BLUE COLOR SCHEME
-    Color bubbleColor;
-    double opacity = 0.9;
-    
-    if (calls >= 20) {
-      bubbleColor = Color(0xFF0D47A1).withOpacity(opacity);
-    } else if (calls >= 15) {
-      bubbleColor = Color(0xFF1565C0).withOpacity(opacity);
-    } else if (calls >= 10) {
-      bubbleColor = Color(0xFF1976D2).withOpacity(opacity);
-    } else if (calls >= 8) {
-      bubbleColor = Color(0xFF1E88E5).withOpacity(opacity);
-    } else if (calls >= 5) {
-      bubbleColor = Color(0xFF2196F3).withOpacity(opacity);
-    } else if (calls >= 3) {
-      bubbleColor = Color(0xFF42A5F5).withOpacity(opacity);
-    } else {
-      bubbleColor = Color(0xFF64B5F6).withOpacity(opacity);
-    }
-    
-    if (isHighlighted) {
-      bubbleColor = Colors.white.withOpacity(0.9);
-    }
-    
-    return Container(
-      width: bubbleSize,
-      height: bubbleSize,
-      decoration: BoxDecoration(
-        color: bubbleColor,
-        shape: BoxShape.circle,
-        border: Border.all(
-          color: bubbleColor.withOpacity(0.4),
-          width: 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: bubbleColor.withOpacity(0.4),
-            blurRadius: 6,
-            offset: Offset(0, 3),
-          ),
-        ],
-      ),
-    );
-  }
-  Widget _buildCallGraphHeader() {
-    final currentData = isWeeklyView ? callData : monthlyCallData;
-    final totalCalls = isWeeklyView 
-      ? currentData.fold<int>(0, (sum, item) => sum + item.calls)
-      : dailyCallData.values.fold<int>(0, (sum, calls) => sum + calls);
-    
-    return Column(
-      children: [
-        Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Color(0xFF4DB6AC), Color(0xFF00897B)]
-                ),
-                borderRadius: BorderRadius.circular(10),
-                boxShadow: [
-                  BoxShadow(
-                    color: Color(0xFF00897B).withOpacity(0.3), 
-                    blurRadius: 8, 
-                    offset: const Offset(0, 3)
-                  )
-                ],
-              ),
-              child: Icon(
-                isWeeklyView ? Icons.bar_chart_rounded : Icons.calendar_today_rounded, 
-                color: Colors.white, 
-                size: 18
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Call Analytics', // SINGLE TITLE - NO DUPLICATION
-                    style: TextStyle(
-                      fontSize: 16, 
-                      fontWeight: FontWeight.w700, 
-                      color: Color(0xFF263238)
-                    )
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '$totalCalls calls this ${isWeeklyView ? 'week' : 'month'}', 
-                    style: TextStyle(
-                      fontSize: 12, 
-                      color: Color(0xFF546E7A)
-                    )
-                  ),
-                ],
-              ),
-            ),
-            GestureDetector(
-              onTap: () => Navigator.pushNamed(context, '/callList'),
-              child: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Color(0xFFECEFF1), 
-                  borderRadius: BorderRadius.circular(8)
-                ),
-                child: const Icon(
-                  Icons.list, 
-                  color: Color(0xFF546E7A), 
-                  size: 16
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            GestureDetector(
-              onTap: () {
-                _closeCallDetails();
-                _toggleChartView();
-              },
-              child: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Color(0xFFECEFF1), 
-                  borderRadius: BorderRadius.circular(8)
-                ),
-                child: Icon(
-                  isWeeklyView ? Icons.calendar_month : Icons.view_week, 
-                  color: Color(0xFF546E7A), 
-                  size: 16
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            _buildNavButton(
-              Icons.chevron_left, 
-              () => isWeeklyView ? _switchWeek(-7) : _switchMonth(-1)
-            ),
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                decoration: BoxDecoration(
-                  color: Color(0xFFF1F8E9), 
-                  borderRadius: BorderRadius.circular(8)
-                ),
-                child: Text(
-                  _getCurrentPeriodLabel(), // THIS SHOWS CORRECT SINGLE MONTH
-                  textAlign: TextAlign.center, 
-                  style: TextStyle(
-                    fontSize: 12, 
-                    fontWeight: FontWeight.w600, 
-                    color: Color(0xFF558B2F)
-                  )
-                ),
-              ),
-            ),
-            _buildNavButton(
-              Icons.chevron_right, 
-              () => isWeeklyView ? _switchWeek(7) : _switchMonth(1)
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-  Future<void> _onDateSelected(DateTime selectedDate) async {
-    setState(() {
-      _selectedDate = selectedDate;
-      _showCallDetails = true;
-      _selectedDateCalls = [];
-      _isLoadingCallDetails = true;
-    });
-
-    await _loadCallDetailsForDate(selectedDate);
-    
-    if (_showCallDetails) {
-      _detailsAnimationController.forward();
-      Future.delayed(Duration(milliseconds: 200), () {
-        if (mounted && _scrollController.hasClients) {
-          _scrollController.animateTo(
-            _scrollController.position.maxScrollExtent + 100,
-            duration: Duration(milliseconds: 600),
-            curve: Curves.easeInOut,
-          );
-        }
-      });
-    }
-  }
-
-  Future<void> _loadCallDetailsForDate(DateTime date) async {
-    try {
-      final dataService = Provider.of<DataService>(context, listen: false);
-      
-      final fromDate = _formatDateForOracle(date);
-      final toDate = _formatDateForOracle(date.add(Duration(days: 1)));
-      
-      final calls = await dataService.getCalls(
-        fromDate: fromDate,
-        toDate: toDate,
-      );
-      
-      if (mounted) {
-        final callItems = calls.map((call) => CallItem.fromMap(call)).toList();
-        
-        setState(() {
-          _selectedDateCalls = callItems;
-          _isLoadingCallDetails = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _selectedDateCalls = [];
-          _isLoadingCallDetails = false;
-        });
-      }
-    }
-  }
-
-  String _formatDateForOracle(DateTime date) {
-    const months = [
-      'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN',
-      'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'
-    ];
-    final day = date.day.toString().padLeft(2, '0');
-    final month = months[date.month - 1];
-    final year = date.year.toString();
-    return '$day-$month-$year';
-  }
-
-  void _closeCallDetails() {
-    _detailsAnimationController.reverse();
-    setState(() {
-      _showCallDetails = false;
-      _selectedDate = null;
-      _selectedDateCalls = [];
-      _isLoadingCallDetails = false;
-    });
-  }
-
-  Future<void> _refreshDashboard() async {
-    if (isRefreshing) return;
-    
-    _refreshDebounce?.cancel();
-    _refreshDebounce = Timer(Duration(milliseconds: 300), () async {
-      setState(() => isRefreshing = true);
-      
-      DashboardCache.clear();
-      
-      try {
-        await Future.wait([
-          _loadUserData(),
-          _loadFollowupData(),
-          _loadCallData(),
-        ]);
-        
-        if (_showCallDetails && _selectedDate != null) {
-          await _loadCallDetailsForDate(_selectedDate!);
-        }
-      } finally {
-        if (mounted) {
-          setState(() => isRefreshing = false);
-        }
-      }
-    });
-  }
-
-  void _switchWeek(int days) {
-    final newWeekStart = currentWeekStart.add(Duration(days: days));
-    final now = DateTime.now();
-    final currentWeek = _getCurrentWeekStart();
-    
-    if (newWeekStart.isAfter(currentWeek)) return;
-    
-    _closeCallDetails();
-    setState(() => currentWeekStart = newWeekStart);
-    _refreshWeeklyData();
-  }
-
-  void _switchMonth(int months) {
-    final newMonth = DateTime(currentMonth.year, currentMonth.month + months, 1);
-    final now = DateTime.now();
-    final currentMonthStart = DateTime(now.year, now.month, 1);
-    
-    if (newMonth.isAfter(currentMonthStart)) return;
-    
-    _closeCallDetails();
-    setState(() {
-      currentMonth = newMonth;
-      _focusedDay = currentMonth;
-    });
-    _refreshMonthlyData();
-  }
-
-  void _toggleChartView() {
-    setState(() {
-      isWeeklyView = !isWeeklyView;
-      _barAnimationController.reset();
-      _barAnimationController.forward();
-    });
-    _refreshChartData();
-  }
-
-  Future<void> _refreshChartData() async {
-    setState(() => isLoadingCalls = true);
-    
-    try {
-      final dataService = Provider.of<DataService>(context, listen: false);
-      if (isWeeklyView) {
-        final weeklyData = await dataService.getWeeklyCallData(currentWeekStart);
-        if (mounted) {
-          setState(() {
-            callData = weeklyData.map((e) => CallDataPoint.fromMap(e)).toList();
-          });
-        }
-      } else {
-        final results = await Future.wait([
-          dataService.getMonthlyCallSummary(currentMonth),
-          _loadDailyCallData(currentMonth),
-        ]);
-        if (mounted) {
-          setState(() {
-            monthlyCallData = (results[0] as List<Map<String, dynamic>>)
-                .map((e) => CallDataPoint.fromMap(e)).toList();
-            dailyCallData = results[1] as Map<DateTime, int>;
-          });
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          if (isWeeklyView) {
-            callData = [];
-          } else {
-            monthlyCallData = [];
-            dailyCallData = {};
-          }
-        });
-      }
-    } finally {
-      if (mounted) {
-        setState(() => isLoadingCalls = false);
-        _barAnimationController.reset();
-        _barAnimationController.forward();
-      }
-    }
-  }
-
-  Future<void> _refreshWeeklyData() => _refreshChartData();
-  Future<void> _refreshMonthlyData() => _refreshChartData();
-
-  Widget _buildWeeklyBarChartContent() {
-    if (callData.isEmpty) {
-      return _buildEmptyChart('No call data available', Icons.bar_chart);
-    }
-
-    final maxCalls = callData.fold<int>(0, (max, item) => item.calls > max ? item.calls : max);
-    
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: callData.map((dataPoint) {
-          final barHeight = maxCalls > 0 ? (dataPoint.calls / maxCalls) * 60.0 : 0.0;
-          
-          return Expanded(
-            child: GestureDetector(
-              onTap: dataPoint.calls > 0 ? () => _onDateSelected(dataPoint.date) : null,
-              child: Container(
-                color: Colors.transparent,
-                padding: EdgeInsets.symmetric(vertical: 4),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    Text(
-                      dataPoint.calls.toString(), 
-                      style: TextStyle(
-                        fontSize: 9, 
-                        fontWeight: FontWeight.bold, 
-                        color: dataPoint.isToday ? Color(0xFFE65100) : Color(0xFF546E7A)
-                      )
-                    ),
-                    SizedBox(height: 4),
-                    AnimatedBuilder(
-                      animation: _barAnimationController,
-                      builder: (context, child) {
-                        final animatedHeight = barHeight * CurvedAnimation(
-                          parent: _barAnimationController, 
-                          curve: Curves.easeOutCubic
-                        ).value;
-                        return Container(
-                          width: 16.0,
-                          height: animatedHeight.clamp(2.0, 60.0),
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: dataPoint.isToday 
-                                  ? [Color(0xFFFFB74D), Color(0xFFFF9800)]
-                                  : [Color(0xFF64B5F6), Color(0xFF1E88E5)],
-                              begin: Alignment.bottomCenter,
-                              end: Alignment.topCenter,
-                            ),
-                            borderRadius: const BorderRadius.all(Radius.circular(3)),
-                          ),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      dataPoint.label, 
-                      style: TextStyle(
-                        fontSize: 9, 
-                        fontWeight: dataPoint.isToday ? FontWeight.bold : FontWeight.normal, 
-                        color: dataPoint.isToday ? Color(0xFFE65100) : Color(0xFF546E7A)
-                      )
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        }).toList(),
-      ),
-    );
-  }
-
-  Widget _buildCallActivityBarGraph() {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 20),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05), 
-            blurRadius: 15, 
-            offset: const Offset(0, 5)
-          )
-        ],
-      ),
-      child: Column(
-        children: [
-          _buildCallGraphHeader(),
-          const SizedBox(height: 16),
-          _buildCallGraphWithErrorHandling(),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCallGraphWithErrorHandling() {
-    if (errorMessage != null) {
-      return _buildErrorState();
-    }
-    
-    if (isLoadingCalls) {
-      return _buildLoadingChart();
-    }
-    
-    try {
-      return isWeeklyView ? _buildWeeklyBarChart() : _buildMonthlyCalendarView();
-    } catch (e) {
-      return _buildErrorState();
-    }
-  }
-
-  Widget _buildWeeklyBarChart() {
-    if (callData.isEmpty) {
-      return _buildEmptyChart('No call data available', Icons.bar_chart);
-    }
-    
-    const int basePageIndex = 1000;
-    
-    return Container(
-      height: 110,
-      child: PageView.builder(
-        controller: _weeklyPageController,
-        onPageChanged: (page) => _onWeekPageChanged(page, basePageIndex),
-        itemBuilder: (context, pageIndex) {
-          return _buildWeeklyBarChartContent();
-        },
-      ),
-    );
-  }
-  void _onWeekPageChanged(int page, int basePageIndex) {
-    final weekOffset = (page - basePageIndex) * 7;
-    final newWeekStart = _getCurrentWeekStart().add(Duration(days: weekOffset));
-    final currentWeek = _getCurrentWeekStart();
-    
-    if (newWeekStart.isAfter(currentWeek)) {
-      _weeklyPageController.animateToPage(
-        basePageIndex,
-        duration: Duration(milliseconds: 300),
-        curve: Curves.easeInOut,
-      );
-      return;
-    }
-    
-    _closeCallDetails();
-    setState(() => currentWeekStart = newWeekStart);
-    _refreshWeeklyData();
-  }
-
-  void _onMonthPageChanged(int page, int basePageIndex) {
-    final monthOffset = page - basePageIndex;
-    final now = DateTime.now();
-    final newMonth = DateTime(now.year, now.month + monthOffset, 1);
-    final currentMonthStart = DateTime(now.year, now.month, 1);
-    
-    if (newMonth.isAfter(currentMonthStart)) {
-      _monthlyPageController.animateToPage(
-        basePageIndex,
-        duration: Duration(milliseconds: 300),
-        curve: Curves.easeInOut,
-      );
-      return;
-    }
-    
-    _closeCallDetails();
-    setState(() {
-      currentMonth = newMonth;
-      _focusedDay = currentMonth;
-    });
-    _refreshMonthlyData();
-  }
-  Widget _buildEmptyChart(String message, IconData icon) {
-    return Container(
-      height: 110,
-      alignment: Alignment.center,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: 32, color: Colors.grey[400]),
-          SizedBox(height: 8),
-          Text(
-            message,
-            style: TextStyle(color: Colors.grey[600], fontSize: 12),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLoadingChart() {
-    return Container(
-      height: 110,
-      alignment: Alignment.center,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          CircularProgressIndicator(color: Color(0xFF1E88E5)),
-          SizedBox(height: 12),
-          Text(
-            'Loading chart data...',
-            style: TextStyle(color: Colors.grey[600], fontSize: 12),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildErrorState() {
-    return Container(
-      height: 110,
-      alignment: Alignment.center,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.error_outline, size: 32, color: Colors.red[300]),
-          SizedBox(height: 8),
-          Text(
-            errorMessage ?? 'Could not load chart',
-            style: TextStyle(color: Colors.red[600], fontSize: 12),
-            textAlign: TextAlign.center,
-          ),
-          SizedBox(height: 8),
-          ElevatedButton(
-            onPressed: _refreshChartData,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Color(0xFF1E88E5),
-              foregroundColor: Colors.white,
-              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            ),
-            child: Text('Retry', style: TextStyle(fontSize: 12)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCallDetailsSection() {
-    if (!_showCallDetails || _selectedDate == null) {
-      return SizedBox.shrink();
-    }
-
-    return SlideTransition(
-      position: Tween<Offset>(
-        begin: Offset(0, 1),
-        end: Offset(0, 0),
-      ).animate(_detailsSlideAnimation),
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.08),
-              blurRadius: 20,
-              offset: const Offset(0, 8),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildSimpleCallDetailsHeader(),
-            if (_isLoadingCallDetails)
-              _buildLoadingState()
-            else if (_selectedDateCalls.isEmpty)
-              _buildEmptyCallState()
-            else
-              _buildSimpleCallList(),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSimpleCallDetailsHeader() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Color(0xFF1E88E5), Color(0xFF1565C0)],
-        ),
-        borderRadius: BorderRadius.only(
-          topLeft: Radius.circular(16),
-          topRight: Radius.circular(16),
-        ),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.phone, color: Colors.white, size: 20),
-          SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Call List',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(
-                  _formatDetailDate(_selectedDate!),
-                  style: TextStyle(
-                    color: Colors.white.withOpacity(0.9),
-                    fontSize: 13,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (!_isLoadingCallDetails)
-            Container(
-              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.2),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                '${_selectedDateCalls.length} calls',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 12,
-                ),
-              ),
-            ),
-          SizedBox(width: 8),
-          GestureDetector(
-            onTap: _closeCallDetails,
-            child: Container(
-              padding: EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.2),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(Icons.close, color: Colors.white, size: 16),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLoadingState() {
-    return Container(
-      padding: const EdgeInsets.all(32),
-      child: Center(
-        child: Column(
-          children: [
-            CircularProgressIndicator(color: Color(0xFF1E88E5)),
-            SizedBox(height: 12),
-            Text(
-              'Loading call details...',
-              style: TextStyle(
-                color: Colors.grey[600],
-                fontSize: 14,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildEmptyCallState() {
-    return Container(
-      padding: const EdgeInsets.all(32),
-      child: Center(
-        child: Column(
-          children: [
-            Icon(Icons.phone_disabled, 
-                 size: 48, 
-                 color: Colors.grey[400]),
-            SizedBox(height: 12),
-            Text(
-              'No calls found for this date',
-              style: TextStyle(
-                color: Colors.grey[600],
-                fontSize: 16,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSimpleCallList() {
-    return Container(
-      constraints: BoxConstraints(maxHeight: 300),
-      child: ListView.separated(
-        padding: EdgeInsets.all(16),
-        itemCount: _selectedDateCalls.length,
-        separatorBuilder: (context, index) => 
-            Divider(color: Colors.grey[200], height: 1),
-        itemBuilder: (context, index) {
-          final call = _selectedDateCalls[index];
-          return _buildSimpleCallItem(call);
-        },
-      ),
-    );
-  }
-
-  Widget _buildSimpleCallItem(CallItem call) {
-    return Container(
-      padding: EdgeInsets.symmetric(vertical: 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  call.clientName,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF263238),
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                SizedBox(height: 4),
-                Text(
-                  call.callDate != null 
-                    ? _formatCallDate(call.callDate!)
-                    : 'No date available',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFF546E7A),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  String _formatCallDate(DateTime date) {
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-                    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    final day = date.day.toString().padLeft(2, '0');
-    final month = months[date.month - 1];
-    final year = date.year;
-    final hour = date.hour.toString().padLeft(2, '0');
-    final minute = date.minute.toString().padLeft(2, '0');
-    return '$day $month $year, $hour:$minute';
-  }
-
-  String _formatDetailDate(DateTime date) {
-    const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
-    ];
-    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    
-    return '${days[date.weekday % 7]}, ${months[date.month - 1]} ${date.day}, ${date.year}';
-  }
   Widget _buildModernReminderAppBar() {
+    debugPrint('=== REMINDER BAR DEBUG ===');
+    debugPrint('isLoadingFollowups: $isLoadingFollowups');
+    debugPrint('followupData.length: ${followupData.length}');
+    
     if (isLoadingFollowups && followupData.isEmpty) {
-      return _buildAllClearReminderBar();
+      debugPrint('Showing loading state');
+      return _buildLoadingReminderBar();
     }
 
     final analysis = SmartReminderSystem.analyzeReminders(followupData);
+    
+    debugPrint('Analysis - hasAnyItems: ${analysis.hasAnyItems}');
+    debugPrint('Analysis - totalActiveItems: ${analysis.totalActiveItems}');
+    debugPrint('=========================');
 
     if (!analysis.hasAnyItems) {
       return _buildAllClearReminderBar();
     }
 
+    return _buildWithErrorBoundary(_buildActiveReminderBar(analysis));
+  }
+
+  Widget _buildActiveReminderBar(ReminderAnalysis analysis) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: analysis.hasUrgentItems 
-            ? [Color(0xFFFFF3E0), Color(0xFFFFE0B2)] 
-            : [Color(0xFFE3F2FD), Color(0xFFBBDEFB)],
+            ? [const Color(0xFFFFF3E0), const Color(0xFFFFE0B2)] 
+            : [AppColors.surface, const Color(0xFFBBDEFB)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
           color: (analysis.hasUrgentItems 
-            ? Color(0xFFFFB74D) 
-            : Color(0xFF64B5F6)
+            ? const Color(0xFFFFB74D) 
+            : AppColors.accent
           ).withOpacity(0.3), 
           width: 1.5
         ),
         boxShadow: [
           BoxShadow(
             color: (analysis.hasUrgentItems 
-              ? Color(0xFFFF9800) 
-              : Color(0xFF1565C0)
+              ? AppColors.warning 
+              : AppColors.primary
             ).withOpacity(0.1), 
             blurRadius: 15, 
             offset: const Offset(0, 5)
@@ -1573,21 +988,21 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
                 ScaleTransition(
                   scale: analysis.hasUrgentItems 
                     ? _pulseAnimation 
-                    : AlwaysStoppedAnimation(1.0),
+                    : const AlwaysStoppedAnimation(1.0),
                   child: Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         colors: analysis.hasUrgentItems 
-                          ? [Color(0xFFEF5350), Color(0xFFFF9800)] 
-                          : [Color(0xFF42A5F5), Color(0xFF1E88E5)]
+                          ? [const Color(0xFFEF5350), AppColors.warning] 
+                          : [AppColors.secondary, AppColors.primary]
                       ),
                       borderRadius: BorderRadius.circular(16),
                       boxShadow: [
                         BoxShadow(
                           color: (analysis.hasUrgentItems 
-                            ? Color(0xFFE53935) 
-                            : Color(0xFF1565C0)
+                            ? AppColors.error 
+                            : AppColors.primary
                           ).withOpacity(0.4), 
                           blurRadius: 12, 
                           offset: const Offset(0, 4)
@@ -1616,16 +1031,16 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
                           fontSize: 16, 
                           fontWeight: FontWeight.w800, 
                           color: analysis.hasUrgentItems 
-                            ? Color(0xFFBF360C) 
-                            : Color(0xFF0D47A1)
+                            ? const Color(0xFFBF360C) 
+                            : AppColors.primaryDark
                         ),
                       ),
                       const SizedBox(height: 6),
                       Text(
                         SmartReminderSystem.generateReminderMessage(analysis), 
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 13, 
-                          color: Color(0xFF546E7A)
+                          color: AppColors.textSecondary
                         )
                       ),
                     ],
@@ -1634,8 +1049,8 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
                 _buildReminderActionButton(
                   Icons.visibility_rounded, 
                   analysis.hasUrgentItems 
-                    ? Color(0xFFE53935) 
-                    : Color(0xFF1565C0), 
+                    ? AppColors.error 
+                    : AppColors.primary, 
                   () => Navigator.pushNamed(context, '/followupList')
                 ),
               ],
@@ -1646,22 +1061,85 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     );
   }
 
+  Widget _buildLoadingReminderBar() {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFFF3E5F5), Color(0xFFE1BEE7)]
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: const Color(0xFF9C27B0).withOpacity(0.3), 
+          width: 1.5
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFFAB47BC), Color(0xFF9C27B0)]
+              ),
+              borderRadius: BorderRadius.all(Radius.circular(16)),
+            ),
+            child: const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+              ),
+            ),
+          ),
+          const SizedBox(width: 16),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '⏳ Loading Reminders', 
+                  style: TextStyle(
+                    fontSize: 16, 
+                    fontWeight: FontWeight.w800, 
+                    color: Color(0xFF4A148C)
+                  )
+                ),
+                SizedBox(height: 4),
+                Text(
+                  'Checking for pending follow-ups...', 
+                  style: TextStyle(
+                    fontSize: 13, 
+                    color: Color(0xFF6A1B9A), 
+                    fontWeight: FontWeight.w500
+                  )
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildAllClearReminderBar() {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
+        gradient: const LinearGradient(
           colors: [Color(0xFFE8F5E9), Color(0xFFC8E6C9)]
         ),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: Color(0xFF4CAF50).withOpacity(0.3), 
+          color: AppColors.success.withOpacity(0.3), 
           width: 1.5
         ),
         boxShadow: [
           BoxShadow(
-            color: Color(0xFF4CAF50).withOpacity(0.1), 
+            color: AppColors.success.withOpacity(0.1), 
             blurRadius: 15, 
             offset: const Offset(0, 5)
           )
@@ -1672,13 +1150,13 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [Color(0xFF66BB6A), Color(0xFF4CAF50)]
+              gradient: const LinearGradient(
+                colors: [Color(0xFF66BB6A), AppColors.success]
               ),
               borderRadius: BorderRadius.circular(16),
               boxShadow: [
                 BoxShadow(
-                  color: Color(0xFF4CAF50).withOpacity(0.4), 
+                  color: AppColors.success.withOpacity(0.4), 
                   blurRadius: 8, 
                   offset: const Offset(0, 3)
                 )
@@ -1691,7 +1169,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
             ),
           ),
           const SizedBox(width: 16),
-          Expanded(
+          const Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1703,7 +1181,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
                     color: Color(0xFF2E7D32)
                   )
                 ),
-                const SizedBox(height: 4),
+                SizedBox(height: 4),
                 Text(
                   'No urgent follow-ups today.', 
                   style: TextStyle(
@@ -1718,12 +1196,12 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           TextButton(
             onPressed: () => Navigator.pushNamed(context, '/followupList'),
             style: TextButton.styleFrom(
-              backgroundColor: Color(0xFFA5D6A7), 
+              backgroundColor: const Color(0xFFA5D6A7), 
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12)
               )
             ),
-            child: Text(
+            child: const Text(
               'View All', 
               style: TextStyle(
                 color: Color(0xFF2E7D32), 
@@ -1756,29 +1234,994 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
       ),
     );
   }
-  Widget _buildNavButton(IconData icon, VoidCallback onPressed) {
-    return GestureDetector(
-      onTap: onPressed,
-      child: Container(
-        margin: EdgeInsets.symmetric(horizontal: 8),
-        padding: const EdgeInsets.all(6),
-        decoration: BoxDecoration(
-          color: Color(0xFFF5F5F5), 
-          shape: BoxShape.circle, 
-          border: Border.all(color: Color(0xFFE0E0E0))
+
+  Widget _buildQuickActionsSection(double width, int crossAxisCount, double iconSize, List items) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 20),
+          child: Text(
+            "Quick Actions",
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,
+            ),
+          ),
         ),
-        child: Icon(icon, size: 18, color: Color(0xFF546E7A)),
+        const SizedBox(height: 15),
+        
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: AppColors.cardBorder,
+              width: 1.5,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.accent.withOpacity(0.3),
+                blurRadius: 8,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: items.length,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              childAspectRatio: 0.9,
+            ),
+            itemBuilder: (context, index) {
+              return buildDashboardItem(
+                context,
+                items[index][0] as String,
+                items[index][1] as String,
+                items[index][2] as IconData,
+                items[index][3] as Color,
+                iconSize,
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCallActivityViewSelector() {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF5F5F5),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFE0E0E0)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: GestureDetector(
+              onTap: () => _setViewMode(false), // Week view
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+                decoration: BoxDecoration(
+                  color: !isWeeklyView ? Colors.white : Colors.transparent,
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(7),
+                    bottomLeft: Radius.circular(7),
+                  ),
+                  border: !isWeeklyView ? Border.all(color: AppColors.primary, width: 1.5) : null,
+                ),
+                child: Text(
+                  'Week',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: !isWeeklyView ? FontWeight.bold : FontWeight.normal,
+                    color: !isWeeklyView ? AppColors.primary : AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: GestureDetector(
+              onTap: () => _setViewMode(true), // Month view
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+                decoration: BoxDecoration(
+                  color: isWeeklyView ? Colors.white : Colors.transparent,
+                  borderRadius: const BorderRadius.only(
+                    topRight: Radius.circular(7),
+                    bottomRight: Radius.circular(7),
+                  ),
+                  border: isWeeklyView ? Border.all(color: AppColors.primary, width: 1.5) : null,
+                ),
+                child: Text(
+                  'Month',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: isWeeklyView ? FontWeight.bold : FontWeight.normal,
+                    color: isWeeklyView ? AppColors.primary : AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  String _getCurrentPeriodLabel() {
-    if (isWeeklyView) {
-      final endDate = currentWeekStart.add(Duration(days: 6));
-      return '${_formatDate(currentWeekStart)} - ${_formatDate(endDate)}';
-    } else {
-      return _formatMonth(currentMonth);
+  void _setViewMode(bool isMonthly) {
+    if (isMonthly != isWeeklyView) return; // Already in the correct mode
+    
+    _closeCallDetails();
+    setState(() {
+      isWeeklyView = !isMonthly;
+      _barAnimationController.reset();
+      _barAnimationController.forward();
+    });
+  }
+
+  Widget _buildSwipeableMonthlyBubbleChart() {
+    return SizedBox(
+      height: 350,
+      child: PageView.builder(
+        controller: _monthlyPageController,
+        onPageChanged: (index) {
+          if (mounted) {
+            setState(() {
+              _currentMonthIndex = index;
+              final monthOffset = index - 1000;
+              currentMonth = DateTime(DateTime.now().year, DateTime.now().month + monthOffset, 1);
+            });
+            
+            _loadMonthlyDataForIndex(index - 1);
+            _loadMonthlyDataForIndex(index + 1);
+          }
+        },
+        itemBuilder: (context, index) {
+          final monthOffset = index - 1000;
+          final targetMonth = DateTime(DateTime.now().year, DateTime.now().month + monthOffset, 1);
+          
+          final currentMonthStart = DateTime(DateTime.now().year, DateTime.now().month, 1);
+          if (targetMonth.isAfter(currentMonthStart)) {
+            return Container();
+          }
+          
+          return FutureBuilder(
+            future: _ensureMonthlyDataLoaded(index),
+            builder: (context, snapshot) {
+              final monthData = _monthlyChartData[index] ?? {};
+              return _buildMonthlyBubbleChartContent(targetMonth, monthData);
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildSwipeableWeeklyBarChart() {
+    return SizedBox(
+      height: 150,
+      child: PageView.builder(
+        controller: _weeklyPageController,
+        onPageChanged: (index) {
+          if (mounted) {
+            setState(() {
+              _currentWeekIndex = index;
+              final weekOffset = index - 1000;
+              currentWeekStart = _getCurrentWeekStart().add(Duration(days: weekOffset * 7));
+            });
+            
+            _loadWeeklyDataForIndex(index - 1);
+            _loadWeeklyDataForIndex(index + 1);
+          }
+        },
+        itemBuilder: (context, index) {
+          final weekOffset = index - 1000;
+          final targetWeekStart = _getCurrentWeekStart().add(Duration(days: weekOffset * 7));
+          
+          if (targetWeekStart.isAfter(_getCurrentWeekStart())) {
+            return Container();
+          }
+          
+          return FutureBuilder(
+            future: _ensureWeeklyDataLoaded(index),
+            builder: (context, snapshot) {
+              final weekData = _weeklyChartData[index] ?? [];
+              return Column(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F8E9), 
+                      borderRadius: BorderRadius.circular(8)
+                    ),
+                    child: Text(
+                      _formatWeekPeriod(targetWeekStart),
+                      textAlign: TextAlign.center, 
+                      style: const TextStyle(
+                        fontSize: 12, 
+                        fontWeight: FontWeight.w600, 
+                        color: Color(0xFF558B2F)
+                      )
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Expanded(child: _buildWeeklyBarChartContent(weekData)),
+                ],
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _ensureWeeklyDataLoaded(int index) async {
+    if (!_weeklyChartData.containsKey(index)) {
+      await _loadWeeklyDataForIndex(index);
     }
+  }
+
+  Future<void> _ensureMonthlyDataLoaded(int index) async {
+    if (!_monthlyChartData.containsKey(index)) {
+      await _loadMonthlyDataForIndex(index);
+    }
+  }
+
+  Widget _buildMonthlyBubbleChartContent(DateTime targetMonth, Map<DateTime, int> monthData) {
+    final now = DateTime.now();
+    final daysInMonth = DateTime(targetMonth.year, targetMonth.month + 1, 0).day;
+    final firstDayOfMonth = DateTime(targetMonth.year, targetMonth.month, 1);
+    final startWeekday = firstDayOfMonth.weekday % 7;
+    
+    final maxCalls = monthData.values.fold<int>(0, (max, calls) => calls > max ? calls : max);
+    final totalCalls = monthData.values.fold<int>(0, (sum, calls) => sum + calls);
+    
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+      child: Column(
+        children: [
+          Text(
+            _formatMonth(targetMonth),
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${totalCalls.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (Match m) => '${m[1]},')} Calls',
+            style: const TextStyle(
+              fontSize: 14,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 20),
+          
+          Expanded(
+            child: GridView.builder(
+              physics: const NeverScrollableScrollPhysics(),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 7,
+                mainAxisSpacing: 6,
+                crossAxisSpacing: 6,
+                childAspectRatio: 1,
+              ),
+              itemCount: daysInMonth + startWeekday,
+              itemBuilder: (context, index) {
+                if (index < startWeekday) {
+                  return const SizedBox.shrink();
+                }
+                
+                final day = index - startWeekday + 1;
+                final date = DateTime(targetMonth.year, targetMonth.month, day);
+                final normalizedDate = DateTime(date.year, date.month, date.day);
+                final calls = monthData[normalizedDate] ?? 0;
+                final isToday = _isSameDay(date, now);
+                
+                return _buildImprovedBubbleDay(day, calls, maxCalls, isToday, date);
+              },
+            ),
+          ),
+          
+          const SizedBox(height: 16),
+          
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              Text('Sun', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+              Text('Mon', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+              Text('Tue', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+              Text('Wed', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+              Text('Thu', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+              Text('Fri', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+              Text('Sat', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildImprovedBubbleDay(int day, int calls, int maxCalls, bool isToday, DateTime date) {
+    if (calls == 0) {
+      return Container(
+        decoration: BoxDecoration(
+          color: isToday ? Colors.grey[200] : Colors.transparent,
+          shape: BoxShape.circle,
+        ),
+        child: Center(
+          child: Text(
+            day.toString(),
+            style: TextStyle(
+              color: isToday ? AppColors.primary : Colors.grey[500],
+              fontWeight: isToday ? FontWeight.bold : FontWeight.normal,
+              fontSize: 14,
+            ),
+          ),
+        ),
+      );
+    }
+
+    double bubbleSize = 25.0;
+    if (maxCalls > 0) {
+      bubbleSize = ((calls / maxCalls) * 25) + 25;
+      bubbleSize = bubbleSize.clamp(25.0, 50.0);
+    }
+
+    Color bubbleColor = AppColors.accent;
+    
+    if (isToday) {
+      bubbleColor = AppColors.primary;
+    }
+
+    return GestureDetector(
+      onTap: () => _onDateSelected(date),
+      child: Container(
+        width: bubbleSize,
+        height: bubbleSize,
+        decoration: BoxDecoration(
+          color: bubbleColor,
+          shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(
+              color: bubbleColor.withOpacity(0.4),
+              blurRadius: 4,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                day.toString(),
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: isToday ? FontWeight.bold : FontWeight.w600,
+                  fontSize: bubbleSize > 40 ? 12 : 10,
+                ),
+              ),
+              if (bubbleSize > 35)
+                Text(
+                  calls.toString(),
+                  style: TextStyle(
+                    color: Colors.white.withOpacity(0.9),
+                    fontSize: bubbleSize > 40 ? 10 : 8,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWeeklyBarChartContent(List<CallDataPoint> weekData) {
+    if (weekData.isEmpty) {
+      return _buildEmptyChart('No call data available', Icons.bar_chart);
+    }
+
+    final maxCalls = weekData.fold<int>(0, (max, item) => item.calls > max ? item.calls : max);
+    
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: weekData.map((dataPoint) {
+          final barHeight = maxCalls > 0 ? (dataPoint.calls / maxCalls) * 60.0 : 0.0;
+          
+          return Expanded(
+            child: GestureDetector(
+              onTap: dataPoint.calls > 0 ? () => _onDateSelected(dataPoint.date) : null,
+              child: Container(
+                color: Colors.transparent,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Text(
+                      dataPoint.calls.toString(), 
+                      style: TextStyle(
+                        fontSize: 9, 
+                        fontWeight: FontWeight.bold, 
+                        color: dataPoint.isToday ? const Color(0xFFE65100) : AppColors.textSecondary
+                      )
+                    ),
+                    const SizedBox(height: 4),
+                    AnimatedBuilder(
+                      animation: _barAnimationController,
+                      builder: (context, child) {
+                        final animatedHeight = barHeight * CurvedAnimation(
+                          parent: _barAnimationController, 
+                          curve: Curves.easeOutCubic
+                        ).value;
+                        return Container(
+                          width: 16.0,
+                          height: animatedHeight.clamp(2.0, 60.0),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: dataPoint.isToday 
+                                  ? [const Color(0xFFFFB74D), AppColors.warning]
+                                  : [AppColors.accent, AppColors.primary],
+                              begin: Alignment.bottomCenter,
+                              end: Alignment.topCenter,
+                            ),
+                            borderRadius: const BorderRadius.all(Radius.circular(3)),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      dataPoint.label, 
+                      style: TextStyle(
+                        fontSize: 9, 
+                        fontWeight: dataPoint.isToday ? FontWeight.bold : FontWeight.normal, 
+                        color: dataPoint.isToday ? const Color(0xFFE65100) : AppColors.textSecondary
+                      )
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildCallGraphHeader() {
+    return Column(
+      children: [
+        Row(
+          children: [
+            _buildNavButton(
+              Icons.chevron_left, 
+              () => _navigatePrevious()
+            ),
+            Expanded(
+              child: _buildCallActivityViewSelector(),
+            ),
+            _buildNavButton(
+              Icons.chevron_right, 
+              () => _navigateNext()
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  void _navigatePrevious() {
+    if (isWeeklyView) {
+      _weeklyPageController.previousPage(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+      );
+    } else {
+      _monthlyPageController.previousPage(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+      );
+    }
+  }
+
+  void _navigateNext() {
+    if (isWeeklyView) {
+      final currentWeek = _getCurrentWeekStart();
+      final targetWeek = currentWeekStart.add(const Duration(days: 7));
+      if (targetWeek.isAfter(currentWeek)) return;
+      
+      _weeklyPageController.nextPage(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+      );
+    } else {
+      final currentMonthStart = DateTime(DateTime.now().year, DateTime.now().month, 1);
+      final targetMonth = DateTime(currentMonth.year, currentMonth.month + 1, 1);
+      if (targetMonth.isAfter(currentMonthStart)) return;
+      
+      _monthlyPageController.nextPage(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+      );
+    }
+  }
+
+  Future<void> _onDateSelected(DateTime selectedDate) async {
+    setState(() {
+      _selectedDate = selectedDate;
+      _showCallDetails = true;
+      _selectedDateCalls = [];
+      _isLoadingCallDetails = true;
+    });
+
+    await _loadCallDetailsForDate(selectedDate);
+    
+    if (_showCallDetails) {
+      _detailsAnimationController.forward();
+      Future.delayed(const Duration(milliseconds: 200), () {
+        if (mounted && _scrollController.hasClients) {
+          _scrollController.animateTo(
+            _scrollController.position.maxScrollExtent + 100,
+            duration: const Duration(milliseconds: 600),
+            curve: Curves.easeInOut,
+          );
+        }
+      });
+    }
+  }
+
+  Future<void> _loadCallDetailsForDate(DateTime date) async {
+    try {
+      final dataService = Provider.of<DataService>(context, listen: false);
+      
+      final fromDate = date.toIso8601String();
+      final toDate = date.add(const Duration(days: 1)).toIso8601String();
+      
+      final calls = await dataService.getCalls(
+        fromDate: fromDate,
+        toDate: toDate,
+      );
+      
+      if (mounted) {
+        final callItems = calls.map((call) => CallItem.fromMap(call)).toList();
+        
+        setState(() {
+          _selectedDateCalls = callItems;
+          _isLoadingCallDetails = false;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error loading call details: $e');
+      if (mounted) {
+        setState(() {
+          _selectedDateCalls = [];
+          _isLoadingCallDetails = false;
+        });
+      }
+    }
+  }
+
+  void _closeCallDetails() {
+    _detailsAnimationController.reverse();
+    setState(() {
+      _showCallDetails = false;
+      _selectedDate = null;
+      _selectedDateCalls = [];
+      _isLoadingCallDetails = false;
+    });
+  }
+
+  Future<void> _refreshDashboard() async {
+    if (isRefreshing) return;
+    
+    _refreshDebounce?.cancel();
+    _refreshDebounce = Timer(const Duration(milliseconds: 300), () async {
+      setState(() => isRefreshing = true);
+      
+      try {
+        await _checkConnectivity();
+        
+        if (_isOnline) {
+          await Future.wait([
+            _loadUserData(),
+            _loadFollowupData(),
+            _loadCallData(),
+          ]);
+          
+          if (_showCallDetails && _selectedDate != null) {
+            await _loadCallDetailsForDate(_selectedDate!);
+          }
+        }
+      } finally {
+        if (mounted) {
+          setState(() => isRefreshing = false);
+        }
+      }
+    });
+  }
+
+  Widget _buildCallActivityBarGraph() {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 20),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: AppColors.cardBorder,
+          width: 1.5,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.accent.withOpacity(0.3),
+            blurRadius: 15, 
+            offset: const Offset(0, 5)
+          )
+        ],
+      ),
+      child: Column(
+        children: [
+          _buildCallGraphHeader(),
+          const SizedBox(height: 16),
+          _buildCallGraphWithErrorHandling(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCallGraphWithErrorHandling() {
+    if (errorMessage != null) {
+      return _buildErrorState();
+    }
+    
+    if (isLoadingCalls) {
+      return _buildLoadingChart();
+    }
+    
+    return _buildWithErrorBoundary(
+      isWeeklyView ? _buildSwipeableWeeklyBarChart() : _buildSwipeableMonthlyBubbleChart()
+    );
+  }
+
+  Widget _buildEmptyChart(String message, IconData icon) {
+    return SizedBox(
+      height: 110,
+      child: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 32, color: Colors.grey[400]),
+            const SizedBox(height: 8),
+            Text(
+              message,
+              style: TextStyle(color: Colors.grey[600], fontSize: 12),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLoadingChart() {
+    return SizedBox(
+      height: 110,
+      child: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const CircularProgressIndicator(color: AppColors.primary),
+            const SizedBox(height: 12),
+            Text(
+              'Loading chart data...',
+              style: TextStyle(color: Colors.grey[600], fontSize: 12),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildErrorState() {
+    return SizedBox(
+      height: 110,
+      child: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.error_outline, size: 32, color: AppColors.error),
+            const SizedBox(height: 8),
+            Text(
+              errorMessage ?? 'Could not load chart',
+              style: const TextStyle(color: AppColors.error, fontSize: 12),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            ElevatedButton(
+              onPressed: _refreshDashboard,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              ),
+              child: const Text('Retry', style: TextStyle(fontSize: 12)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCallDetailsSection() {
+    if (!_showCallDetails || _selectedDate == null) {
+      return const SizedBox.shrink();
+    }
+
+    return SlideTransition(
+      position: Tween<Offset>(
+        begin: const Offset(0, 1),
+        end: const Offset(0, 0),
+      ).animate(_detailsSlideAnimation),
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: AppColors.cardBorder,
+            width: 1.5,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.accent.withOpacity(0.3),
+              blurRadius: 20,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildSimpleCallDetailsHeader(),
+            if (_isLoadingCallDetails)
+              _buildLoadingState()
+            else if (_selectedDateCalls.isEmpty)
+              _buildEmptyCallState()
+            else
+              _buildSimpleCallList(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSimpleCallDetailsHeader() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [AppColors.primary, AppColors.primaryDark],
+        ),
+        borderRadius: BorderRadius.only(
+          topLeft: Radius.circular(16),
+          topRight: Radius.circular(16),
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.phone, color: Colors.white, size: 20),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Call List',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  _formatDetailDate(_selectedDate!),
+                  style: TextStyle(
+                    color: Colors.white.withOpacity(0.9),
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (!_isLoadingCallDetails)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.2),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                '${_selectedDateCalls.length} calls',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+          const SizedBox(width: 8),
+          GestureDetector(
+            onTap: _closeCallDetails,
+            child: Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.2),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.close, color: Colors.white, size: 16),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLoadingState() {
+    return Container(
+      padding: const EdgeInsets.all(32),
+      child: const Center(
+        child: Column(
+          children: [
+            CircularProgressIndicator(color: AppColors.primary),
+            SizedBox(height: 12),
+            Text(
+              'Loading call details...',
+              style: TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 14,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyCallState() {
+    return Container(
+      padding: const EdgeInsets.all(32),
+      child: Center(
+        child: Column(
+          children: [
+            Icon(Icons.phone_disabled, 
+                 size: 48, 
+                 color: Colors.grey[400]),
+            const SizedBox(height: 12),
+            Text(
+              'No calls found for this date',
+              style: TextStyle(
+                color: Colors.grey[600],
+                fontSize: 16,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSimpleCallList() {
+    return Container(
+      constraints: const BoxConstraints(maxHeight: 300),
+      child: ListView.separated(
+        padding: const EdgeInsets.all(16),
+        itemCount: _selectedDateCalls.length,
+        separatorBuilder: (context, index) => 
+            Divider(color: Colors.grey[200], height: 1),
+        itemBuilder: (context, index) {
+          final call = _selectedDateCalls[index];
+          return _buildSimpleCallItem(call);
+        },
+      ),
+    );
+  }
+
+  Widget _buildSimpleCallItem(CallItem call) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  call.clientName,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  call.callDate != null 
+                    ? _formatCallDate(call.callDate!)
+                    : 'No date available',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatCallDate(DateTime date) {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+                    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final day = date.day.toString().padLeft(2, '0');
+    final month = months[date.month - 1];
+    final year = date.year;
+    final hour = date.hour.toString().padLeft(2, '0');
+    final minute = date.minute.toString().padLeft(2, '0');
+    return '$day $month $year, $hour:$minute';
+  }
+
+  String _formatDetailDate(DateTime date) {
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    ];
+    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    
+    return '${days[date.weekday % 7]}, ${months[date.month - 1]} ${date.day}, ${date.year}';
+  }
+
+  Widget _buildNavButton(IconData icon, VoidCallback onPressed) {
+    return GestureDetector(
+      onTap: onPressed,
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 8),
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF5F5F5), 
+          shape: BoxShape.circle, 
+          border: Border.all(color: const Color(0xFFE0E0E0))
+        ),
+        child: Icon(icon, size: 18, color: AppColors.textSecondary),
+      ),
+    );
+  }
+
+  String _formatWeekPeriod(DateTime weekStart) {
+    final endDate = weekStart.add(const Duration(days: 6));
+    return '${_formatDate(weekStart)} - ${_formatDate(endDate)}';
   }
 
   String _formatDate(DateTime date) {
@@ -1810,14 +2253,14 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         content: const Text(
           'Are you sure you want to logout?', 
-          style: TextStyle(color: Colors.black87, fontSize: 16)
+          style: TextStyle(color: AppColors.textPrimary, fontSize: 16)
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context), 
-            child: Text(
+            child: const Text(
               'Cancel', 
-              style: TextStyle(color: Color(0xFF546E7A))
+              style: TextStyle(color: AppColors.textSecondary)
             )
           ),
           ElevatedButton(
@@ -1827,7 +2270,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
               if (mounted) Navigator.pushReplacementNamed(context, '/login');
             },
             style: ElevatedButton.styleFrom(
-              backgroundColor: Color(0xFFE53935),
+              backgroundColor: AppColors.error,
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8)
@@ -1844,29 +2287,30 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     Navigator.pop(context);
     Navigator.pushNamed(context, routeName);
   }
+
   @override
   Widget build(BuildContext context) {
     double width = MediaQuery.of(context).size.width;
     int crossAxisCount = _getCrossAxisCount(width);
-    double iconSize = width * 0.08; // REDUCED ICON SIZE
+    double iconSize = width * 0.1;
 
     final items = [
-      ['Call List', '/callList', FontAwesomeIcons.phone, Color(0xFF2979FF)],
-      ['Call Entry', '/callEntry', FontAwesomeIcons.phoneVolume, Color(0xFF00C853)],
-      ['Client List', '/clientList', FontAwesomeIcons.users, Color(0xFFFF9100)],
-      ['Client Create', '/clientCreate', FontAwesomeIcons.userPlus, Color(0xFF651FFF)],
-      ['Outstandings', '/outstandings', FontAwesomeIcons.wallet, Color(0xFF00B8D4)],
-      ['Follow-up', '/followupList', FontAwesomeIcons.solidFlag, Color(0xFFDD2C00)],
+      ['Call List', '/callList', FontAwesomeIcons.phone, AppColors.primary],
+      ['Call Entry', '/callEntry', FontAwesomeIcons.phoneVolume, AppColors.success],
+      ['Client List', '/clientList', FontAwesomeIcons.users, AppColors.warning],
+      ['Client Create', '/clientCreate', FontAwesomeIcons.userPlus, const Color(0xFF651FFF)],
+      ['Outstandings', '/outstandings', FontAwesomeIcons.wallet, const Color(0xFF00B8D4)],
+      ['Follow-up', '/followupList', FontAwesomeIcons.solidFlag, AppColors.error],
     ];
 
     return Scaffold(
       key: _scaffoldKey,
-      backgroundColor: Color(0xFFF4F6F8),
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: Colors.blue[900],
+        backgroundColor: AppColors.primaryDark,
         elevation: 4.0,
         titleSpacing: 0,
-        iconTheme: IconThemeData(color: Colors.white),
+        iconTheme: const IconThemeData(color: Colors.white),
         title: Row(
           children: [
             Image.asset(
@@ -1888,71 +2332,34 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           ],
         ),
         actions: [
-          GestureDetector(
-            onTap: () => _logout(context),
-            child: Padding(
-              padding: const EdgeInsets.only(right: 16.0),
-              child: const CircleAvatar(
-                radius: 20, 
-                backgroundColor: Colors.white, 
-                child: Icon(
-                  Icons.person, 
-                  color: Color(0xFF0D47A1), 
-                  size: 26
-                )
+          if (!_isOnline)
+            Container(
+              margin: const EdgeInsets.only(right: 8),
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: AppColors.error,
+                shape: BoxShape.circle,
               ),
+              child: const Icon(Icons.wifi_off, color: Colors.white, size: 16),
             ),
+          IconButton(
+            onPressed: () => _logout(context),
+            icon: const Icon(
+              Icons.logout,
+              color: Colors.white,
+              size: 24,
+            ),
+            tooltip: 'Logout',
           ),
         ],
       ),
-      drawer: Drawer(
-        child: ListView(
-          padding: EdgeInsets.zero,
-          children: <Widget>[
-            UserAccountsDrawerHeader(
-              accountName: Text(
-                salesPersonName, 
-                style: TextStyle(
-                  fontWeight: FontWeight.bold, 
-                  fontSize: 16
-                )
-              ),
-              accountEmail: Text(companyName),
-              currentAccountPicture: CircleAvatar(
-                backgroundColor: Colors.white, 
-                child: Icon(
-                  Icons.person, 
-                  size: 40, 
-                  color: Color(0xFF0D47A1)
-                )
-              ),
-              decoration: BoxDecoration(color: Color(0xFF1565C0)),
-            ),
-            ...items.map((item) => ListTile(
-              leading: Icon(
-                item[2] as IconData, 
-                color: Color(0xFF0D47A1), 
-                size: 20
-              ),
-              title: Text(item[0] as String),
-              onTap: () => _navigateTo(context, item[1] as String),
-            )),
-            Divider(),
-            ListTile(
-              leading: Icon(Icons.logout, color: Colors.red[700]),
-              title: Text('Logout'),
-              onTap: () {
-                Navigator.pop(context);
-                _logout(context);
-              },
-            ),
-          ],
-        ),
-      ),
+      drawer: _buildDrawer(),
       body: RefreshIndicator(
         onRefresh: _refreshDashboard,
-        color: Color(0xFF1565C0),
+        color: AppColors.primary,
         backgroundColor: Colors.white,
+        displacement: 40.0,
+        strokeWidth: 2.0,
         child: SingleChildScrollView(
           controller: _scrollController,
           physics: const BouncingScrollPhysics(),
@@ -1967,18 +2374,18 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
                   children: [
                     Text(
                       "Welcome, $salesPersonName",
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
-                        color: Color(0xFF263238)
+                        color: AppColors.textPrimary
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       "$companyName • $branchName",
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 14,
-                        color: Colors.grey[600],
+                        color: AppColors.textSecondary,
                       ),
                     ),
                   ],
@@ -1987,91 +2394,50 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
               
               const SizedBox(height: 15),
 
-              // Modern Reminder AppBar
+              // Modern Reminder Bar
               _buildModernReminderAppBar(),
 
               const SizedBox(height: 20),
 
-              // Quick Actions
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    "Quick Actions",
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF263238),
-                    ),
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 15),
-
-              // UPDATED DASHBOARD GRID - ICONS DIRECTLY ON BACKGROUND, REDUCED SIZE
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                child: GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: items.length,
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: crossAxisCount, // Now 6 for mobile, more compact
-                    mainAxisSpacing: 6, // REDUCED SPACING
-                    crossAxisSpacing: 6, // REDUCED SPACING
-                    childAspectRatio: 0.9, // SLIGHTLY REDUCED ASPECT RATIO
-                  ),
-                  itemBuilder: (context, index) {
-                    return buildDashboardItem(
-                      context,
-                      items[index][0] as String,
-                      items[index][1] as String,
-                      items[index][2] as IconData,
-                      items[index][3] as Color,
-                      iconSize,
-                    );
-                  },
-                ),
-              ),
+              // Quick Actions Section
+              _buildQuickActionsSection(width, crossAxisCount, iconSize, items),
 
               const SizedBox(height: 25),
               
               // Loading State or Call Analytics
               if (!hasDataLoaded)
-                Center(
+                const Center(
                   child: Padding(
-                    padding: const EdgeInsets.all(32.0), 
+                    padding: EdgeInsets.all(32.0), 
                     child: Column(
                       children: [
-                        CircularProgressIndicator(color: Color(0xFF1565C0)),
+                        CircularProgressIndicator(color: AppColors.primary),
                         SizedBox(height: 16),
                         Text(
                           'Loading dashboard...',
-                          style: TextStyle(color: Colors.grey[600]),
+                          style: TextStyle(color: AppColors.textSecondary),
                         ),
                       ],
                     )
                   )
                 )
               else ...[
-                // Call Analytics Section
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                // Call Analytics Section (title only once)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 20),
                   child: Text(
                     "Call Analytics", 
                     style: TextStyle(
                       fontSize: 18, 
                       fontWeight: FontWeight.bold, 
-                      color: Color(0xFF263238)
+                      color: AppColors.textPrimary
                     )
                   ),
                 ),
                 const SizedBox(height: 15),
                 _buildCallActivityBarGraph(),
                 
-                // Call Details Section (appears when date is selected)
+                // Call Details Section
                 _buildCallDetailsSection(),
                 const SizedBox(height: 30),
               ],
@@ -2089,7 +2455,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
             Icon(Icons.copyright_rounded, color: Colors.grey[600], size: 14),
             const SizedBox(width: 8),
             Text(
-              "© Powered by Fresa Technologies", 
+              "Powered by Fresa Technologies", 
               style: TextStyle(
                 fontSize: 12, 
                 color: Colors.grey[600], 

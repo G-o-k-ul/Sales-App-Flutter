@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 class LogoPage extends StatefulWidget {
+  const LogoPage({super.key}); // Added const constructor with key parameter
+
   @override
   State<LogoPage> createState() => _LogoPageState();
 }
@@ -65,7 +67,7 @@ class _LogoPageState extends State<LogoPage> with SingleTickerProviderStateMixin
     final height = MediaQuery.of(context).size.height;
 
     return Scaffold(
-      backgroundColor: Color(0xFFE3F2FD), // Pastel Sky Blue background
+      backgroundColor: const Color(0xFFE3F2FD), // Pastel Sky Blue background
       body: SafeArea(
         child: Stack(
           children: [
@@ -130,7 +132,7 @@ class _LogoPageState extends State<LogoPage> with SingleTickerProviderStateMixin
                           '© Powered by Fresa Technologies',
                           style: TextStyle(
                             fontSize: width * 0.03,
-                            color: Color(0xFF424242), // Darker Gray
+                            color: const Color(0xFF424242), // Darker Gray
                             fontWeight: FontWeight.w400,
                           ),
                         ),

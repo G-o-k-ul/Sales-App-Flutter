@@ -816,17 +816,64 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: Colors.white,
-        content: Text('Logout?', style: TextStyle(color: Color(0xFF212121))), // Charcoal Gray
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        content: Text('Backend configuration error. Please try logging out and logging back in.', 
+            style: TextStyle(color: Color(0xFF212121), fontSize: 16)), // Charcoal Gray
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
+            child: const Text('Cancel', style: TextStyle(color: Color(0xFF546E7A))),
           ),
-          TextButton(
-            onPressed: () {
+          ElevatedButton(
+            onPressed: () async {
               Navigator.pop(context); // Close dialog
-              Navigator.pushReplacementNamed(context, '/login');
+              await widget.dataService.clearSession();
+              if (mounted) Navigator.pushReplacementNamed(context, '/login');
             },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFE53935),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            child: const Text('Logout'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Logout function similar to outstandings list page
+  void _logout(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        content: const Text(
+          'Are you sure you want to logout?', 
+          style: TextStyle(color: Colors.black87, fontSize: 16)
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context), 
+            child: const Text(
+              'Cancel', 
+              style: TextStyle(color: Color(0xFF546E7A))
+            )
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(context);
+              await widget.dataService.clearSession();
+              if (mounted) Navigator.pushReplacementNamed(context, '/login');
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFE53935),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8)
+              ),
+            ),
             child: const Text('Logout'),
           ),
         ],
@@ -889,7 +936,6 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
       isDense: true,
     );
   }
-
   Widget buildField(String key) {
     final Set<String> mandatoryFields = {
       "Client_Name",
@@ -1126,34 +1172,14 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
                       ),
                     ],
                   ),
-                  GestureDetector(
-                    onTap: () {
-                      showDialog(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          backgroundColor: Colors.white,
-                          content: Text('Are you sure you want to logout?', style: TextStyle(color: Color(0xFF212121))), // Charcoal Gray
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(context), 
-                              child: const Text('Cancel')
-                            ),
-                            TextButton(
-                              onPressed: () {
-                                Navigator.pop(context);
-                                Navigator.pushReplacementNamed(context, '/login');
-                              },
-                              child: const Text('Logout')
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                    child: CircleAvatar(
-                      radius: 20,
-                      backgroundColor: Colors.white,
-                      child: Icon(Icons.person, color: Colors.blue[900], size: 26),
+                  IconButton(
+                    onPressed: () => _logout(context),
+                    icon: const Icon(
+                      Icons.logout,
+                      color: Colors.white,
+                      size: 24,
                     ),
+                    tooltip: 'Logout',
                   ),
                 ],
               ),

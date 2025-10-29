@@ -3,36 +3,35 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:intl/intl.dart';
 
 class DataService extends ChangeNotifier {
   final storage = const FlutterSecureStorage();
   final String? apiKey = dotenv.env['API_KEY'];
 
-  // Updated properties based on login response
-  String? userId;          // from "user_id": "10338"
-  String? userName;        // from "user_name": "demo.ae@fresa.io"
-  String? employeeRefId;   // from "employee_ref_id": "11853"
-  String? companyRef;      // from "company_ref": "56"
-  String? companyName;     // from "companyname": "FRESA DEMO LLC"
-  String? branchName;      // from "Branch": "AJMAN"
-  String? salesPersonName; // from "Sales_person": "UTHAMAN"
-  String? lastUsername;    // For prefilling
-  String? lastPassword;    // For prefilling
+  // User session properties
+  String? userId;
+  String? userName;
+  String? employeeRefId;
+  String? companyRef;
+  String? companyName;
+  String? branchName;
+  String? salesPersonName;
+  String? lastUsername;
+  String? lastPassword;
 
-  // Enhanced getters with better validation
+  // Additional profile fields for Settings
+  String? companyRefId;
+  
+  // Theme management
+  ThemeMode _themeMode = ThemeMode.system;
+  ThemeMode get themeMode => _themeMode;
+
+  // Getters
   String get empSalespersonId => employeeRefId ?? '';
   String get userFullName => salesPersonName ?? '';
-  
-  // Add getter to check if user is logged in
-  bool get isLoggedIn => userId != null && 
-                         employeeRefId != null && 
-                         companyRef != null &&
-                         userId!.isNotEmpty &&
-                         employeeRefId!.isNotEmpty &&
-                         companyRef!.isNotEmpty;
-
-  // Getters for last used credentials
+  bool get isLoggedIn => hasValidSession;
   String get lastUsedUsername => lastUsername ?? '';
   String get lastUsedPassword => lastPassword ?? '';
 
@@ -46,7 +45,8 @@ class DataService extends ChangeNotifier {
            companyRef!.trim().isNotEmpty;
   }
 
-  // LOGIN
+  // ========== AUTHENTICATION ==========
+
   Future<Map<String, dynamic>> loginUser(String username, String password) async {
     final String? url = dotenv.env['LOGIN_URL'];
     
@@ -68,42 +68,29 @@ class DataService extends ChangeNotifier {
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         
-        // Store all login response data
+        // Store login response data
         userId = data['user_id']?.toString() ?? '';
         userName = data['user_name']?.toString() ?? '';
         employeeRefId = data['employee_ref_id']?.toString() ?? '';
         companyRef = data['company_ref']?.toString() ?? '';
+        companyRefId = data['company_ref']?.toString() ?? ''; // For profile display
         companyName = data['companyname']?.toString() ?? '';
         branchName = data['Branch']?.toString() ?? '';
         salesPersonName = data['Sales_person']?.toString() ?? '';
 
-        // Debug login response
         debugPrint('=== LOGIN SUCCESS ===');
         debugPrint('user_id: $userId');
-        debugPrint('user_name: $userName');
         debugPrint('employee_ref_id: $employeeRefId');
         debugPrint('company_ref: $companyRef');
-        debugPrint('companyname: $companyName');
-        debugPrint('Branch: $branchName');
-        debugPrint('Sales_person: $salesPersonName');
         debugPrint('===================');
 
-        // Validate that we got valid data
         if (userId!.isEmpty || employeeRefId!.isEmpty || companyRef!.isEmpty) {
           debugPrint('WARNING: Login returned empty session values');
           return {'status': false, 'message': 'Invalid login response - missing session data'};
         }
 
         // Store session data
-        await storage.write(key: 'userId', value: userId);
-        await storage.write(key: 'userName', value: userName);
-        await storage.write(key: 'employeeRefId', value: employeeRefId);
-        await storage.write(key: 'companyRef', value: companyRef);
-        await storage.write(key: 'companyName', value: companyName);
-        await storage.write(key: 'branchName', value: branchName);
-        await storage.write(key: 'salesPersonName', value: salesPersonName);
-
-        // Store last used credentials for prefilling
+        await _storeSessionData();
         await _saveLastCredentials(username, password);
 
         notifyListeners();
@@ -121,7 +108,17 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  // SAVE LAST USED CREDENTIALS
+  Future<void> _storeSessionData() async {
+    await storage.write(key: 'userId', value: userId);
+    await storage.write(key: 'userName', value: userName);
+    await storage.write(key: 'employeeRefId', value: employeeRefId);
+    await storage.write(key: 'companyRef', value: companyRef);
+    await storage.write(key: 'companyRefId', value: companyRefId);
+    await storage.write(key: 'companyName', value: companyName);
+    await storage.write(key: 'branchName', value: branchName);
+    await storage.write(key: 'salesPersonName', value: salesPersonName);
+  }
+
   Future<void> _saveLastCredentials(String username, String password) async {
     try {
       await storage.write(key: 'lastUsername', value: username);
@@ -133,7 +130,6 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  // LOAD LAST USED CREDENTIALS
   Future<void> loadLastCredentials() async {
     try {
       lastUsername = await storage.read(key: 'lastUsername');
@@ -144,140 +140,162 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  // LOAD SESSION
   Future<void> loadSession() async {
     try {
+      // Load user session data
       userId = await storage.read(key: 'userId');
       userName = await storage.read(key: 'userName');
       employeeRefId = await storage.read(key: 'employeeRefId');
       companyRef = await storage.read(key: 'companyRef');
+      companyRefId = await storage.read(key: 'companyRefId');
       companyName = await storage.read(key: 'companyName');
       branchName = await storage.read(key: 'branchName');
       salesPersonName = await storage.read(key: 'salesPersonName');
       
-      // Debug session loading
-      debugPrint('=== LOADING SESSION ===');
-      debugPrint('user_id: $userId');
-      debugPrint('user_name: $userName');
-      debugPrint('employee_ref_id: $employeeRefId');
-      debugPrint('company_ref: $companyRef');
-      debugPrint('companyname: $companyName');
-      debugPrint('Branch: $branchName');
-      debugPrint('Sales_person: $salesPersonName');
-      debugPrint('Session valid: $hasValidSession');
-      debugPrint('=======================');
+      // Load theme preference
+      final prefs = await SharedPreferences.getInstance();
+      final savedTheme = prefs.getString('theme_mode') ?? 'system';
+      _themeMode = ThemeMode.values.firstWhere(
+        (mode) => mode.name == savedTheme,
+        orElse: () => ThemeMode.system,
+      );
       
-      // Also load last credentials when loading session
       await loadLastCredentials();
-      
       notifyListeners();
     } catch (e) {
       debugPrint('Error loading session: $e');
     }
   }
 
-  // CLEAR SESSION
+  Future<void> setThemeMode(ThemeMode mode) async {
+    _themeMode = mode;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('theme_mode', mode.name);
+    notifyListeners();
+  }
+
   Future<void> clearSession() async {
     try {
       userId = null;
       userName = null;
       employeeRefId = null;
       companyRef = null;
+      companyRefId = null;
       companyName = null;
       branchName = null;
       salesPersonName = null;
-      // Note: We don't clear lastUsername and lastPassword here
-      // so they remain available for prefilling on next login
+      
       await storage.delete(key: 'userId');
       await storage.delete(key: 'userName');
       await storage.delete(key: 'employeeRefId');
       await storage.delete(key: 'companyRef');
+      await storage.delete(key: 'companyRefId');
       await storage.delete(key: 'companyName');
       await storage.delete(key: 'branchName');
       await storage.delete(key: 'salesPersonName');
+      
       notifyListeners();
     } catch (e) {
       debugPrint('Error clearing session: $e');
     }
   }
 
-  // CLEAR ALL DATA INCLUDING CREDENTIALS (for complete logout)
   Future<void> clearAllData() async {
     try {
       userId = null;
       userName = null;
       employeeRefId = null;
       companyRef = null;
+      companyRefId = null;
       companyName = null;
       branchName = null;
       salesPersonName = null;
       lastUsername = null;
       lastPassword = null;
+      _themeMode = ThemeMode.system;
+      
       await storage.deleteAll();
+      
+      // Clear theme preference
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('theme_mode');
+      
       notifyListeners();
     } catch (e) {
       debugPrint('Error clearing all data: $e');
     }
   }
 
-  // ENHANCED COMMON HEADERS WITH BETTER VALIDATION
-  Future<Map<String, String>> getHeaders({Map<String, String>? extraHeaders}) async {
-    // Ensure session is loaded
-    await loadSession();
-    
-    // Validate session before creating headers
-    if (!hasValidSession) {
-      debugPrint('WARNING: Creating headers with invalid session data');
-      debugPrint('userId: $userId, employeeRefId: $employeeRefId, companyRef: $companyRef');
+  // Enhanced save login data method for compatibility
+  Future<void> saveLoginData({
+    required String salesPerson,
+    required String company,
+    required String branch,
+    String? companyRefValue,
+    String? userIdValue,
+    String? userNameValue,
+    String? employeeRefIdValue,
+  }) async {
+    try {
+      // Update instance variables
+      salesPersonName = salesPerson;
+      companyName = company;
+      branchName = branch;
+      
+      if (companyRefValue != null) {
+        companyRef = companyRefValue;
+        companyRefId = companyRefValue; // For profile display
+      }
+      if (userIdValue != null) userId = userIdValue;
+      if (userNameValue != null) userName = userNameValue;
+      if (employeeRefIdValue != null) employeeRefId = employeeRefIdValue;
+      
+      // Store to secure storage
+      await _storeSessionData();
+      
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Error saving login data: $e');
     }
+  }
+
+  // ========== CORE METHODS ==========
+
+  // ✅ FIXED: Only send headers that API expects
+  Future<Map<String, String>> getHeaders({Map<String, String>? extraHeaders}) async {
+    await loadSession();
 
     final headers = {
       'api_key': apiKey ?? '',
-      'user_id': userId ?? '',
-      'employee_ref_id': employeeRefId ?? '',
       'company_ref': companyRef ?? '',
-      'emp_salesperson_id': employeeRefId ?? '', // Always include this
+      'user_id': userId ?? '',
+      'emp_salesperson_id': employeeRefId ?? '',
       'Content-Type': 'application/json',
       if (extraHeaders != null) ...extraHeaders,
     };
-
-    // Debug headers (without sensitive data)
-    debugPrint('=== HEADERS DEBUG ===');
-    debugPrint('api_key: ${headers['api_key']?.isNotEmpty == true ? '[SET]' : '[EMPTY]'}');
-    debugPrint('user_id: ${headers['user_id']}');
-    debugPrint('employee_ref_id: ${headers['employee_ref_id']}');
-    debugPrint('company_ref: ${headers['company_ref']}');
-    debugPrint('emp_salesperson_id: ${headers['emp_salesperson_id']}');
-    debugPrint('====================');
 
     return headers;
   }
 
-  // Legacy method for backward compatibility
-  Map<String, String> _getHeaders({Map<String, String>? extraHeaders}) {
-    return {
-      'api_key': apiKey ?? '',
-      'user_id': userId ?? '',
-      'employee_ref_id': employeeRefId ?? '',
-      'company_ref': companyRef ?? '',
-      'emp_salesperson_id': employeeRefId ?? '', // Always include this
-      'Content-Type': 'application/json',
-      if (extraHeaders != null) ...extraHeaders,
-    };
-  }
-
-  // DATE FORMAT → DD-MMM-YYYY (Oracle)
+  // ✅ FIXED: Date format to match API expectation (DD-MMM-YY) and handle existing format
   String _formatDate(String date) {
     try {
+      // ✅ If date is already in DD-MMM-YY format, return as-is
+      if (date.contains('-') && date.length <= 11 && 
+          RegExp(r'^\d{2}-[A-Z]{3}-\d{2}$').hasMatch(date.toUpperCase())) {
+        return date.toUpperCase(); // Return exactly like "01-SEP-25"
+      }
+      
+      // ✅ If it's ISO format, convert to DD-MMM-YY
       final DateTime dt = DateTime.parse(date);
-      return DateFormat('dd-MMM-yyyy').format(dt).toUpperCase();
+      return DateFormat('dd-MMM-yy').format(dt).toUpperCase(); // 01-SEP-25
     } catch (e) {
       debugPrint('Date formatting error: $e');
       return date.toUpperCase();
     }
   }
 
-  // Add helper method to convert DD-MMM-YY to ISO date
+  // Convert API date format to ISO for Flutter widgets
   String _convertFollowupDate(String originalDate) {
     if (originalDate.isEmpty) {
       return DateTime.now().toIso8601String();
@@ -291,24 +309,17 @@ class DataService extends ChangeNotifier {
         final monthStr = parts[1].toUpperCase();
         final year = int.parse(parts[2]);
         
-        // Convert month abbreviation to number
         const monthMap = {
           'JAN': 1, 'FEB': 2, 'MAR': 3, 'APR': 4, 'MAY': 5, 'JUN': 6,
           'JUL': 7, 'AUG': 8, 'SEP': 9, 'OCT': 10, 'NOV': 11, 'DEC': 12
         };
         
         final month = monthMap[monthStr] ?? 1;
-        
-        // Convert 2-digit year to 4-digit (assuming 20xx for years 00-99)
         final fullYear = year < 100 ? 2000 + year : year;
         
-        final convertedDate = DateTime(fullYear, month, day);
-        debugPrint('Date conversion: $originalDate -> $convertedDate');
-        
-        return convertedDate.toIso8601String();
+        return DateTime(fullYear, month, day).toIso8601String();
       }
       
-      // If not in expected format, try to parse as-is
       return DateTime.parse(originalDate).toIso8601String();
     } catch (e) {
       debugPrint('Error converting date $originalDate: $e');
@@ -316,31 +327,25 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  // ---------- HELPER METHOD TO PARSE ORACLE DATE FORMAT ----------
   DateTime _parseOracleDate(String dateStr) {
     try {
-      // Handle DD-MMM-YY format like "28-SEP-24"
       final parts = dateStr.split('-');
       if (parts.length == 3) {
         final day = int.parse(parts[0]);
         final monthStr = parts[1].toUpperCase();
         final year = int.parse(parts[2]);
         
-        // Convert month abbreviation to number
         const monthMap = {
           'JAN': 1, 'FEB': 2, 'MAR': 3, 'APR': 4, 'MAY': 5, 'JUN': 6,
           'JUL': 7, 'AUG': 8, 'SEP': 9, 'OCT': 10, 'NOV': 11, 'DEC': 12
         };
         
         final month = monthMap[monthStr] ?? 1;
-        
-        // Convert 2-digit year to 4-digit (assuming 20xx for years 00-99)
         final fullYear = year < 100 ? 2000 + year : year;
         
         return DateTime(fullYear, month, day);
       }
       
-      // If not in expected format, try to parse as-is
       return DateTime.parse(dateStr);
     } catch (e) {
       debugPrint('Error parsing Oracle date format $dateStr: $e');
@@ -348,20 +353,17 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  // ---------- HELPER METHOD FOR DATE COMPARISON ----------
   bool _isSameDay(DateTime date1, DateTime date2) {
     return date1.year == date2.year &&
            date1.month == date2.month &&
            date1.day == date2.day;
   }
 
-  // Enhanced error handling method
   Map<String, dynamic> _handleHttpError(http.Response response, String operation) {
     try {
       final responseData = jsonDecode(response.body);
       String message = responseData['message']?.toString() ?? 'Operation failed';
       
-      // Check for Oracle errors specifically
       if (message.contains('ORA-01400') || message.contains('cannot insert NULL')) {
         return {'success': false, 'message': 'Session expired or invalid. Please login again.', 'type': 'session_error'};
       } else if (message.contains('ORA-') || message.contains('ERROR in ORG')) {
@@ -373,14 +375,7 @@ class DataService extends ChangeNotifier {
           return {'success': false, 'message': 'Session expired. Please login again.', 'type': 'auth_error'};
         case 403:
           return {'success': false, 'message': 'Access denied.', 'type': 'auth_error'};
-        case 404:
-          return {'success': false, 'message': 'Service not found.', 'type': 'not_found'};
-        case 422:
-          return {'success': false, 'message': message, 'type': 'validation', 'errors': responseData['errors']};
-        case 409:
-          return {'success': false, 'message': message, 'type': 'duplicate'};
         case 500:
-          // Check if it's a specific Oracle error
           if (message.contains('ORA-') || message.contains('ERROR')) {
             return {'success': false, 'message': 'Database constraint error. Please check your session and try again.', 'type': 'database_error'};
           }
@@ -394,18 +389,15 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  // ---------- CALL LIST ----------
+  // ========== API METHODS ==========
+
+  // CALL LIST
   Future<List<Map<String, dynamic>>> getCalls({String? fromDate, String? toDate}) async {
     await loadSession();
     final String? url = dotenv.env['CALL_LIST_URL'];
     
-    if (url == null) {
-      debugPrint('CALL_LIST_URL not found in environment');
-      return [];
-    }
-
-    if (!hasValidSession) {
-      debugPrint('Invalid session for getCalls');
+    if (url == null || !hasValidSession) {
+      debugPrint('CALL_LIST_URL not found or invalid session');
       return [];
     }
 
@@ -435,463 +427,13 @@ class DataService extends ChangeNotifier {
     return [];
   }
 
-  // ---------- GET DAILY CALL DATA FOR CALENDAR ----------
-  Future<Map<DateTime, int>> getDailyCallData(DateTime month) async {
-    await loadSession();
-    
-    if (!hasValidSession) {
-      debugPrint('Invalid session for getDailyCallData');
-      return _generateMockDailyCallData(month);
-    }
-
-    try {
-      final monthStart = DateTime(month.year, month.month, 1);
-      final monthEnd = DateTime(month.year, month.month + 1, 0);
-      
-      debugPrint('=== DAILY CALL DATA FETCH ===');
-      debugPrint('Month: ${month.year}-${month.month}');
-      debugPrint('Month start: $monthStart');
-      debugPrint('Month end: $monthEnd');
-      
-      // Use existing getCalls method to get all calls for the month
-      final calls = await getCalls(
-        fromDate: monthStart.toIso8601String(),
-        toDate: monthEnd.toIso8601String(),
-      );
-
-      // Process calls to get daily counts
-      Map<DateTime, int> dailyCallCounts = {};
-      
-      for (var call in calls) {
-        try {
-          // Parse call date - adjust field name based on your API response
-          String? callDateStr = call['date']?.toString() ?? 
-                               call['call_date']?.toString() ?? 
-                               call['Date']?.toString() ??
-                               call['Call Date']?.toString();
-          
-          if (callDateStr != null && callDateStr.isNotEmpty) {
-            DateTime callDate;
-            
-            // Handle different date formats
-            if (callDateStr.contains('-') && callDateStr.length <= 11) {
-              // Handle DD-MMM-YY format like "28-SEP-24"
-              callDate = _parseOracleDate(callDateStr);
-            } else {
-              // Handle ISO format
-              callDate = DateTime.parse(callDateStr);
-            }
-            
-            // Normalize to start of day for grouping
-            final normalizedDate = DateTime(callDate.year, callDate.month, callDate.day);
-            
-            // Only include dates within the requested month
-            if (normalizedDate.month == month.month && normalizedDate.year == month.year) {
-              dailyCallCounts[normalizedDate] = (dailyCallCounts[normalizedDate] ?? 0) + 1;
-            }
-          }
-        } catch (e) {
-          debugPrint('Error parsing call date for daily data: $e');
-        }
-      }
-
-      debugPrint('=== DAILY CALL DATA RESULT ===');
-      debugPrint('Total calls fetched: ${calls.length}');
-      debugPrint('Days with calls: ${dailyCallCounts.length}');
-      
-      // Log daily call counts
-      dailyCallCounts.forEach((date, count) {
-        debugPrint('${_formatDate(date.toIso8601String())}: $count calls');
-      });
-      debugPrint('===============================');
-
-      return dailyCallCounts;
-    } catch (e) {
-      debugPrint('Error getDailyCallData: $e');
-      return _generateMockDailyCallData(month);
-    }
-  }
-
-  // ---------- GENERATE MOCK DAILY CALL DATA ----------
-  Map<DateTime, int> _generateMockDailyCallData(DateTime month) {
-    final Map<DateTime, int> data = {};
-    final monthStart = DateTime(month.year, month.month, 1);
-    final monthEnd = DateTime(month.year, month.month + 1, 0);
-    final now = DateTime.now();
-    
-    debugPrint('=== GENERATING MOCK DAILY DATA ===');
-    debugPrint('Month: ${month.year}-${month.month}');
-    debugPrint('Days in month: ${monthEnd.day}');
-    
-    for (int day = 1; day <= monthEnd.day; day++) {
-      final date = DateTime(month.year, month.month, day);
-      
-      // Only add data for past days and today (not future days)
-      if (date.isBefore(now) || _isSameDay(date, now)) {
-        int callCount = 0;
-        
-        // Generate realistic patterns
-        final dayOfWeek = date.weekday; // 1=Monday, 7=Sunday
-        
-        if (dayOfWeek >= 1 && dayOfWeek <= 5) {
-          // Weekdays: More calls
-          callCount = 5 + (day % 10) + ((date.hashCode % 8).abs());
-        } else {
-          // Weekends: Fewer calls
-          callCount = (day % 4) + ((date.hashCode % 3).abs());
-        }
-        
-        // Ensure some variation and realistic ranges
-        callCount = callCount.clamp(0, 20);
-        
-        if (callCount > 0) {
-          final normalizedDate = DateTime(date.year, date.month, date.day);
-          data[normalizedDate] = callCount;
-          debugPrint('Mock data - Day ${day}: $callCount calls');
-        }
-      }
-    }
-    
-    debugPrint('Generated ${data.length} days with call data');
-    debugPrint('=================================');
-    
-    return data;
-  }
-
-  // ---------- WEEKLY CALL DATA METHOD ----------
-  Future<List<Map<String, dynamic>>> getWeeklyCallData(DateTime weekStart) async {
-    try {
-      await loadSession();
-      
-      if (!hasValidSession) {
-        debugPrint('Invalid session for getWeeklyCallData');
-        return _generateMockWeeklyData(weekStart);
-      }
-
-      // Calculate week end
-      final weekEnd = weekStart.add(const Duration(days: 6));
-      
-      debugPrint('=== WEEKLY CALL DATA FETCH ===');
-      debugPrint('Week start: $weekStart');
-      debugPrint('Week end: $weekEnd');
-      
-      // Use existing getCalls method with date range
-      final calls = await getCalls(
-        fromDate: weekStart.toIso8601String(),
-        toDate: weekEnd.toIso8601String(),
-      );
-
-      // Process calls to get daily counts
-      Map<int, int> dailyCounts = {0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0}; // Mon-Sun
-      
-      for (var call in calls) {
-        try {
-          // Parse call date - adjust field name based on your API response
-          String? callDateStr = call['date']?.toString() ?? 
-                               call['call_date']?.toString() ?? 
-                               call['Date']?.toString() ??
-                               call['Call Date']?.toString();
-          
-          if (callDateStr != null && callDateStr.isNotEmpty) {
-            DateTime callDate;
-            
-            // Handle different date formats
-            if (callDateStr.contains('-') && callDateStr.length <= 11) {
-              // Handle DD-MMM-YY format like "28-SEP-24"
-              callDate = _parseOracleDate(callDateStr);
-            } else {
-              // Handle ISO format
-              callDate = DateTime.parse(callDateStr);
-            }
-            
-            int weekday = callDate.weekday - 1; // Convert to 0-6 (Mon-Sun)
-            if (weekday >= 0 && weekday <= 6) {
-              dailyCounts[weekday] = (dailyCounts[weekday] ?? 0) + 1;
-            }
-          }
-        } catch (e) {
-          debugPrint('Error parsing call date: $e');
-        }
-      }
-
-      // Transform to weekly data format
-      final weeklyData = List.generate(7, (index) {
-        final date = weekStart.add(Duration(days: index));
-        final now = DateTime.now();
-        final isToday = date.day == now.day && date.month == now.month && date.year == now.year;
-        final dayOfWeek = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][index];
-        
-        return {
-          'date': date.toIso8601String(),
-          'day': dayOfWeek,
-          'calls': dailyCounts[index] ?? 0,
-          'isToday': isToday,
-          'isPastOrToday': date.isBefore(now.add(Duration(days: 1))),
-        };
-      });
-
-      debugPrint('=== WEEKLY CALL DATA RESULT ===');
-      debugPrint('Total calls fetched: ${calls.length}');
-      for (var day in weeklyData) {
-        final dayName = day['day'] as String;
-        final callCount = day['calls'] as int;
-        final isToday = day['isToday'] as bool;
-        debugPrint('$dayName: $callCount calls${isToday ? ' (TODAY)' : ''}');
-      }
-      debugPrint('===============================');
-
-      return weeklyData;
-    } catch (e) {
-      debugPrint('Error getWeeklyCallData: $e');
-      return _generateMockWeeklyData(weekStart);
-    }
-  }
-
-  // ---------- MONTHLY CALL SUMMARY METHOD ----------
-  Future<List<Map<String, dynamic>>> getMonthlyCallSummary(DateTime month) async {
-    try {
-      await loadSession();
-      
-      if (!hasValidSession) {
-        debugPrint('Invalid session for getMonthlyCallSummary');
-        return _generateMockMonthlyData(month);
-      }
-
-      final monthStart = DateTime(month.year, month.month, 1);
-      final monthEnd = DateTime(month.year, month.month + 1, 0);
-      final weeksInMonth = ((monthEnd.day + monthStart.weekday - 1) / 7).ceil();
-      
-      debugPrint('=== MONTHLY CALL SUMMARY FETCH ===');
-      debugPrint('Month: ${month.year}-${month.month}');
-      debugPrint('Month start: $monthStart');
-      debugPrint('Month end: $monthEnd');
-      debugPrint('Weeks in month: $weeksInMonth');
-      
-      // Get all calls for the month
-      final calls = await getCalls(
-        fromDate: monthStart.toIso8601String(),
-        toDate: monthEnd.toIso8601String(),
-      );
-
-      // Generate weekly summaries
-      final monthlySummary = List.generate(weeksInMonth, (weekIndex) {
-        final weekStart = monthStart.add(Duration(days: weekIndex * 7 - monthStart.weekday + 1));
-        final weekEnd = weekStart.add(Duration(days: 6));
-        
-        // Check if this is the current week
-        final now = DateTime.now();
-        final currentWeekStart = now.subtract(Duration(days: now.weekday - 1));
-        final isCurrentWeek = weekStart.year == currentWeekStart.year &&
-                             weekStart.month == currentWeekStart.month &&
-                             weekStart.day == currentWeekStart.day;
-        
-        // Count calls for this week
-        int weekCallCount = 0;
-        for (var call in calls) {
-          try {
-            String? callDateStr = call['date']?.toString() ?? 
-                                 call['call_date']?.toString() ?? 
-                                 call['Date']?.toString() ??
-                                 call['Call Date']?.toString();
-            
-            if (callDateStr != null && callDateStr.isNotEmpty) {
-              DateTime callDate;
-              
-              if (callDateStr.contains('-') && callDateStr.length <= 11) {
-                callDate = _parseOracleDate(callDateStr);
-              } else {
-                callDate = DateTime.parse(callDateStr);
-              }
-              
-              // Check if call falls within this week
-              if (callDate.isAfter(weekStart.subtract(Duration(days: 1))) &&
-                  callDate.isBefore(weekEnd.add(Duration(days: 1)))) {
-                weekCallCount++;
-              }
-            }
-          } catch (e) {
-            debugPrint('Error parsing call date for monthly summary: $e');
-          }
-        }
-        
-        return {
-          'weekStart': weekStart.toIso8601String(),
-          'weekEnd': weekEnd.toIso8601String(),
-          'weekLabel': 'Week ${weekIndex + 1}',
-          'calls': weekCallCount,
-          'isCurrentWeek': isCurrentWeek,
-        };
-      });
-
-      debugPrint('=== MONTHLY CALL SUMMARY RESULT ===');
-      debugPrint('Total calls fetched: ${calls.length}');
-      for (var week in monthlySummary) {
-        final weekLabel = week['weekLabel'] as String;
-        final callCount = week['calls'] as int;
-        final isCurrentWeek = week['isCurrentWeek'] as bool;
-        debugPrint('$weekLabel: $callCount calls${isCurrentWeek ? ' (CURRENT)' : ''}');
-      }
-      debugPrint('==================================');
-
-      return monthlySummary;
-    } catch (e) {
-      debugPrint('Error getMonthlyCallSummary: $e');
-      return _generateMockMonthlyData(month);
-    }
-  }
-
-  // ---------- GET CALL DATA FOR DASHBOARD ----------
-  Future<List<Map<String, dynamic>>> getCallData() async {
-    await loadSession();
-    
-    if (!hasValidSession) {
-      debugPrint('Invalid session for getCallData');
-      return _generateMockCallData();
-    }
-
-    try {
-      // Get calls for the current week
-      final now = DateTime.now();
-      final weekStart = now.subtract(Duration(days: now.weekday - 1));
-      
-      return await getWeeklyCallData(weekStart);
-    } catch (e) {
-      debugPrint('Error getCallData: $e');
-      return _generateMockCallData();
-    }
-  }
-
-  // ---------- FIX THE EXISTING getMonthlyCallData METHOD ----------
-  Future<List<Map<String, dynamic>>> getMonthlyCallData() async {
-    try {
-      final monthlyData = await getMonthlyCallSummary(DateTime.now());
-      
-      // Fix the type casting issue in the where clause
-      return monthlyData.where((week) {
-        // Safely handle type conversion for calls
-        final callsValue = week['calls'];
-        int calls = 0;
-        if (callsValue is int) {
-          calls = callsValue;
-        } else if (callsValue is String) {
-          calls = int.tryParse(callsValue) ?? 0;
-        }
-        
-        // Safely handle type conversion for isCurrentWeek
-        final currentWeekValue = week['isCurrentWeek'];
-        bool isCurrentWeek = false;
-        if (currentWeekValue is bool) {
-          isCurrentWeek = currentWeekValue;
-        }
-        
-        return calls > 0 || isCurrentWeek;
-      }).toList();
-      
-    } catch (e) {
-      debugPrint('Error fetching monthly call data: $e');
-      return [];
-    }
-  }
-
-  // ---------- MOCK DATA GENERATORS ----------
-  List<Map<String, dynamic>> _generateMockWeeklyData(DateTime weekStart) {
-    final now = DateTime.now();
-    
-    return List.generate(7, (index) {
-      final date = weekStart.add(Duration(days: index));
-      final isToday = date.day == now.day && 
-                      date.month == now.month && 
-                      date.year == now.year;
-      final dayOfWeek = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][index];
-      
-      // Mock call counts - higher on weekdays, lower on weekends
-      int callCount = 0;
-      if (date.isBefore(now) || isToday) {
-        if (index < 5) { // Monday to Friday
-          callCount = isToday ? 12 : (8 + (index * 2) + (date.day % 5));
-        } else { // Weekend
-          callCount = isToday ? 3 : (1 + (date.day % 3));
-        }
-      }
-      
-      return {
-        'date': date.toIso8601String(),
-        'day': dayOfWeek,
-        'calls': callCount,
-        'isToday': isToday,
-        'isPastOrToday': date.isBefore(now.add(Duration(days: 1))),
-      };
-    });
-  }
-
-  List<Map<String, dynamic>> _generateMockMonthlyData(DateTime month) {
-    final monthStart = DateTime(month.year, month.month, 1);
-    final monthEnd = DateTime(month.year, month.month + 1, 0);
-    final weeksInMonth = ((monthEnd.day + monthStart.weekday - 1) / 7).ceil();
-    final now = DateTime.now();
-    
-    return List.generate(weeksInMonth, (weekIndex) {
-      final weekStart = monthStart.add(Duration(days: weekIndex * 7 - monthStart.weekday + 1));
-      final weekEnd = weekStart.add(Duration(days: 6));
-      
-      // Check if this is the current week
-      final currentWeekStart = now.subtract(Duration(days: now.weekday - 1));
-      final isCurrentWeek = weekStart.year == currentWeekStart.year &&
-                           weekStart.month == currentWeekStart.month &&
-                           weekStart.day == currentWeekStart.day;
-      
-      // Mock weekly call totals - vary based on week
-      final totalCalls = 35 + (weekIndex * 8) + ((month.month + weekIndex) % 25);
-      
-      return {
-        'weekStart': weekStart.toIso8601String(),
-        'weekEnd': weekEnd.toIso8601String(),
-        'weekLabel': 'Week ${weekIndex + 1}',
-        'calls': totalCalls,
-        'isCurrentWeek': isCurrentWeek,
-      };
-    });
-  }
-
-  // Generate mock call data for demonstration or fallback
-  List<Map<String, dynamic>> _generateMockCallData() {
-    final now = DateTime.now();
-    final weekStart = now.subtract(Duration(days: now.weekday - 1));
-    
-    return List.generate(7, (index) {
-      final date = weekStart.add(Duration(days: index));
-      final isToday = date.day == now.day && date.month == now.month && date.year == now.year;
-      final dayOfWeek = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][index];
-      
-      // Generate realistic call counts (higher on weekdays, lower on weekends)
-      int callCount;
-      if (index < 5) { // Monday to Friday
-        callCount = isToday ? 12 : (8 + (index * 2) + (now.millisecond % 5));
-      } else { // Weekend
-        callCount = isToday ? 3 : (2 + (now.millisecond % 3));
-      }
-      
-      return {
-        'date': date,
-        'day': dayOfWeek,
-        'calls': callCount,
-        'isToday': isToday,
-      };
-    });
-  }
-
-  // ---------- CLIENT LIST ----------
+  // CLIENT LIST
   Future<List<Map<String, dynamic>>> getClients() async {
     await loadSession();
     final String? url = dotenv.env['CLIENT_LIST_URL'];
     
-    if (url == null) {
-      debugPrint('CLIENT_LIST_URL not found in environment');
-      return [];
-    }
-
-    if (!hasValidSession) {
-      debugPrint('Invalid session for getClients');
+    if (url == null || !hasValidSession) {
+      debugPrint('CLIENT_LIST_URL not found or invalid session');
       return [];
     }
 
@@ -915,7 +457,7 @@ class DataService extends ChangeNotifier {
     return [];
   }
 
-  // ---------- FOLLOW-UP LIST ----------
+  // ✅ FOLLOW-UP LIST - Updated for your exact API response
   Future<List<Map<String, dynamic>>> getFollowups({
     String? fromDate,
     String? toDate,
@@ -923,13 +465,8 @@ class DataService extends ChangeNotifier {
     await loadSession();
     final String? url = dotenv.env['FOLLOWUP_LIST_URL'];
     
-    if (url == null) {
-      debugPrint('FOLLOWUP_LIST_URL not found in environment');
-      return [];
-    }
-
-    if (!hasValidSession) {
-      debugPrint('Invalid session for getFollowups');
+    if (url == null || !hasValidSession) {
+      debugPrint('FOLLOWUP_LIST_URL not found or invalid session');
       return [];
     }
 
@@ -942,14 +479,28 @@ class DataService extends ChangeNotifier {
         'to_date': to,
       });
 
+      debugPrint('=== FOLLOWUP API REQUEST ===');
+      debugPrint('URL: $url');
+      debugPrint('From Date: $from, To Date: $to');
+
       final response = await http.get(
         Uri.parse(url),
         headers: headers,
       ).timeout(const Duration(seconds: 30));
 
+      debugPrint('=== FOLLOWUP API RESPONSE ===');
+      debugPrint('Status Code: ${response.statusCode}');
+
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        return List<Map<String, dynamic>>.from(data['message'] ?? []);
+        final List<Map<String, dynamic>> followups = List<Map<String, dynamic>>.from(data['message'] ?? []);
+        
+        debugPrint('Total followups: ${followups.length}');
+        for (var followup in followups) {
+          debugPrint('Client: ${followup['Client']}, Date: ${followup['followup date']}');
+        }
+        
+        return followups;
       } else {
         debugPrint('getFollowups failed: ${response.statusCode} - ${response.body}');
       }
@@ -959,18 +510,13 @@ class DataService extends ChangeNotifier {
     return [];
   }
 
-  // ---------- OUTSTANDING ----------
+  // OUTSTANDING LIST
   Future<List<Map<String, dynamic>>> getOutstandings({String? customerRef}) async {
     await loadSession();
     final String? url = dotenv.env['OUTSTANDING_LIST_URL'];
     
-    if (url == null) {
-      debugPrint('OUTSTANDING_LIST_URL not found in environment');
-      return [];
-    }
-
-    if (!hasValidSession) {
-      debugPrint('Invalid session for getOutstandings');
+    if (url == null || !hasValidSession) {
+      debugPrint('OUTSTANDING_LIST_URL not found or invalid session');
       return [];
     }
 
@@ -996,18 +542,13 @@ class DataService extends ChangeNotifier {
     return [];
   }
 
-  // ---------- CALL ENTRY ----------
+  // CALL ENTRY
   Future<bool> addCall(Map<String, dynamic> payload) async {
     await loadSession();
     final String? url = dotenv.env['CALL_ENTRY_URL'];
     
-    if (url == null) {
-      debugPrint('CALL_ENTRY_URL not found in environment');
-      return false;
-    }
-
-    if (!hasValidSession) {
-      debugPrint('Invalid session for addCall');
+    if (url == null || !hasValidSession) {
+      debugPrint('CALL_ENTRY_URL not found or invalid session');
       return false;
     }
 
@@ -1020,46 +561,32 @@ class DataService extends ChangeNotifier {
         body: jsonEncode(payload),
       ).timeout(const Duration(seconds: 30));
 
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        return true;
-      } else {
-        debugPrint('addCall failed: ${response.statusCode} - ${response.body}');
-        return false;
-      }
+      return response.statusCode == 200 || response.statusCode == 201;
     } catch (e) {
       debugPrint('Error addCall: $e');
       return false;
     }
   }
 
-  // ---------- CLIENT CREATE ---------- 
+  // CLIENT CREATE
   Future<Map<String, dynamic>> createClient(Map<String, dynamic> payload) async {
     await loadSession();
     final String? url = dotenv.env['CLIENT_CREATE_URL'];
 
     if (url == null) {
-      return {'success': false, 'message': 'CLIENT_CREATE_URL not found in environment', 'type': 'config_error'};
+      return {'success': false, 'message': 'CLIENT_CREATE_URL not found in environment'};
     }
 
     if (!hasValidSession) {
-      debugPrint('=== SESSION VALIDATION FAILED ===');
-      debugPrint('userId: $userId');
-      debugPrint('employeeRefId: $employeeRefId');
-      debugPrint('companyRef: $companyRef');
-      debugPrint('================================');
-      return {'success': false, 'message': 'Invalid session. Please login again.', 'type': 'session_error'};
+      return {'success': false, 'message': 'Invalid session. Please login again.'};
     }
 
     try {
-      // Clean payload - remove empty values but keep meaningful zeros
+      // Clean payload
       payload.removeWhere((key, value) => 
         value == null || 
         (value is String && value.trim().isEmpty)
       );
-
-      debugPrint('=== CLIENT CREATE DEBUG ===');
-      debugPrint('URL: $url');
-      debugPrint('Payload: ${jsonEncode(payload)}');
 
       final headers = await getHeaders();
 
@@ -1069,91 +596,56 @@ class DataService extends ChangeNotifier {
         body: jsonEncode(payload),
       ).timeout(const Duration(seconds: 30));
 
-      debugPrint('Status Code: ${response.statusCode}');
-      debugPrint('Response Body: ${response.body}');
-      debugPrint('');
-
       if (response.body.isEmpty) {
-        return {'success': false, 'message': 'Empty response from server', 'type': 'empty_response'};
+        return {'success': false, 'message': 'Empty response from server'};
       }
 
-      // Handle Oracle error responses first (before trying to parse JSON)
       if (response.body.contains('ORA-01400') || response.body.contains('cannot insert NULL')) {
-        debugPrint('Oracle constraint violation detected');
-        return {'success': false, 'message': 'Session expired or invalid employee data. Please logout and login again.', 'type': 'session_error'};
+        return {'success': false, 'message': 'Session expired. Please logout and login again.'};
       }
 
       try {
         final responseData = jsonDecode(response.body);
         
         if (response.statusCode == 200 || response.statusCode == 201) {
-          // Check the message content to determine if it's actually a success or error
           if (responseData is Map<String, dynamic>) {
             String message = responseData['message']?.toString() ?? '';
             
-            // Check for actual success indicators
             if (message.toLowerCase().contains('created successfully') ||
                 message.toLowerCase().contains('client created') ||
                 message.toLowerCase().contains('success')) {
               return {'success': true, 'message': message, 'data': responseData};
             } 
-            // Check for duplicate/already exists indicators
             else if (message.toLowerCase().contains('already available') ||
                     message.toLowerCase().contains('already exists') ||
-                    message.toLowerCase().contains('already present') ||
-                    message.toLowerCase().contains('duplicate') ||
-                    message.toLowerCase().contains('exists') ||
-                    message.toLowerCase().contains('client already') ||
-                    message.toLowerCase().contains('name already') ||
-                    message.toLowerCase().contains('record exists') ||
-                    message.toLowerCase().contains('entry exists')) {
+                    message.toLowerCase().contains('duplicate')) {
               return {'success': false, 'message': message, 'type': 'duplicate'};
             }
-            // Any other message - treat as error due to ambiguity
             else {
-              return {
-                'success': false, 
-                'message': message.isNotEmpty ? message : 'Unknown response from server',
-                'type': 'unknown',
-                'data': responseData
-              };
+              return {'success': false, 'message': message.isNotEmpty ? message : 'Unknown response from server'};
             }
           }
-          // If no message in response but success status, assume success
           return {'success': true, 'message': 'Client created successfully'};
         } else {
-          // Handle non-success status codes
           return _handleHttpError(response, 'Create client');
         }
       } catch (jsonError) {
-        debugPrint('JSON parsing error in createClient: $jsonError');
-        
-        // If JSON parsing fails but we have Oracle error in response body
         if (response.body.contains('ORA-') || response.body.contains('ERROR')) {
-          return {'success': false, 'message': 'Database error: Please logout and login again to refresh your session.', 'type': 'database_error'};
+          return {'success': false, 'message': 'Database error: Please logout and login again.'};
         }
-        
-        return {'success': false, 'message': 'Invalid server response format.', 'type': 'format_error'};
+        return {'success': false, 'message': 'Invalid server response format.'};
       }
     } on http.ClientException catch (e) {
-      debugPrint('Network error in createClient: $e');
-      return {'success': false, 'message': 'Network connection error. Please check your internet connection.', 'type': 'network'};
+      return {'success': false, 'message': 'Network connection error. Please check your internet connection.'};
     } catch (e) {
-      debugPrint('Error createClient: $e');
-      
-      // Enhanced error categorization
       String errorMsg = e.toString().toLowerCase();
       if (errorMsg.contains('timeout')) {
-        return {'success': false, 'message': 'Request timeout. Please check your connection and try again.', 'type': 'timeout'};
-      } else if (errorMsg.contains('socket') || errorMsg.contains('connection')) {
-        return {'success': false, 'message': 'Network connection error. Please check your internet connection.', 'type': 'network'};
-      } else {
-        return {'success': false, 'message': 'An unexpected error occurred. Please try again.', 'type': 'unknown_error'};
+        return {'success': false, 'message': 'Request timeout. Please check your connection and try again.'};
       }
+      return {'success': false, 'message': 'An unexpected error occurred. Please try again.'};
     }
   }
 
-  // ---------- CHECK CLIENT EXISTS ----------
   Future<bool> checkClientExists(String clientName) async {
     if (clientName.trim().isEmpty) return false;
     
@@ -1168,15 +660,147 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  // ---------- VALIDATE SESSION ----------
   Future<bool> validateSession() async {
     await loadSession();
     return hasValidSession;
   }
 
-  // ========== FOLLOW-UP DASHBOARD METHODS ==========
+  // ========== DASHBOARD & ANALYTICS METHODS ==========
 
-  // ---------- GET FOLLOW-UP DATA FOR DASHBOARD ----------
+  // GET CALL DATA FOR DASHBOARD
+  Future<List<Map<String, dynamic>>> getCallData() async {
+    await loadSession();
+    
+    if (!hasValidSession) {
+      return _generateMockCallData();
+    }
+
+    try {
+      final now = DateTime.now();
+      final weekStart = now.subtract(Duration(days: now.weekday - 1));
+      return await getWeeklyCallData(weekStart);
+    } catch (e) {
+      debugPrint('Error getCallData: $e');
+      return _generateMockCallData();
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> getWeeklyCallData(DateTime weekStart) async {
+    try {
+      await loadSession();
+      
+      if (!hasValidSession) {
+        return _generateMockWeeklyData(weekStart);
+      }
+
+      final weekEnd = weekStart.add(const Duration(days: 6));
+      
+      final calls = await getCalls(
+        fromDate: weekStart.toIso8601String(),
+        toDate: weekEnd.toIso8601String(),
+      );
+
+      Map<int, int> dailyCounts = {0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0};
+      
+      for (var call in calls) {
+        try {
+          String? callDateStr = call['date']?.toString() ?? 
+                               call['call_date']?.toString() ?? 
+                               call['Date']?.toString();
+          
+          if (callDateStr != null && callDateStr.isNotEmpty) {
+            DateTime callDate;
+            
+            if (callDateStr.contains('-') && callDateStr.length <= 11) {
+              callDate = _parseOracleDate(callDateStr);
+            } else {
+              callDate = DateTime.parse(callDateStr);
+            }
+            
+            int weekday = callDate.weekday - 1;
+            if (weekday >= 0 && weekday <= 6) {
+              dailyCounts[weekday] = (dailyCounts[weekday] ?? 0) + 1;
+            }
+          }
+        } catch (e) {
+          debugPrint('Error parsing call date: $e');
+        }
+      }
+
+      final weeklyData = List.generate(7, (index) {
+        final date = weekStart.add(Duration(days: index));
+        final now = DateTime.now();
+        final isToday = date.day == now.day && date.month == now.month && date.year == now.year;
+        final dayOfWeek = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][index];
+        
+        return {
+          'date': date.toIso8601String(),
+          'day': dayOfWeek,
+          'calls': dailyCounts[index] ?? 0,
+          'isToday': isToday,
+          'isPastOrToday': date.isBefore(now.add(Duration(days: 1))),
+        };
+      });
+
+      return weeklyData;
+    } catch (e) {
+      debugPrint('Error getWeeklyCallData: $e');
+      return _generateMockWeeklyData(weekStart);
+    }
+  }
+
+  Future<Map<DateTime, int>> getDailyCallData(DateTime month) async {
+    await loadSession();
+    
+    if (!hasValidSession) {
+      return _generateMockDailyCallData(month);
+    }
+
+    try {
+      final monthStart = DateTime(month.year, month.month, 1);
+      final monthEnd = DateTime(month.year, month.month + 1, 0);
+      
+      final calls = await getCalls(
+        fromDate: monthStart.toIso8601String(),
+        toDate: monthEnd.toIso8601String(),
+      );
+
+      Map<DateTime, int> dailyCallCounts = {};
+      
+      for (var call in calls) {
+        try {
+          String? callDateStr = call['date']?.toString() ?? 
+                               call['call_date']?.toString() ?? 
+                               call['Date']?.toString();
+          
+          if (callDateStr != null && callDateStr.isNotEmpty) {
+            DateTime callDate;
+            
+            if (callDateStr.contains('-') && callDateStr.length <= 11) {
+              callDate = _parseOracleDate(callDateStr);
+            } else {
+              callDate = DateTime.parse(callDateStr);
+            }
+            
+            final normalizedDate = DateTime(callDate.year, callDate.month, callDate.day);
+            
+            if (normalizedDate.month == month.month && normalizedDate.year == month.year) {
+              dailyCallCounts[normalizedDate] = (dailyCallCounts[normalizedDate] ?? 0) + 1;
+            }
+          }
+        } catch (e) {
+          debugPrint('Error parsing call date for daily data: $e');
+        }
+      }
+
+      return dailyCallCounts;
+    } catch (e) {
+      debugPrint('Error getDailyCallData: $e');
+      return _generateMockDailyCallData(month);
+    }
+  }
+
+  // ✅ FOLLOW-UP DATA FOR DASHBOARD - Updated for your API structure
   Future<List<Map<String, dynamic>>> getFollowupData() async {
     await loadSession();
     
@@ -1186,64 +810,43 @@ class DataService extends ChangeNotifier {
     }
 
     try {
-      // Get follow-ups for current month and surrounding months
       final now = DateTime.now();
       final currentMonth = DateTime(now.year, now.month, 1);
       final threeMonthsAgo = DateTime(currentMonth.year, currentMonth.month - 3, 1);
       final threeMonthsAhead = DateTime(currentMonth.year, currentMonth.month + 4, 0);
-      
-      debugPrint('=== FOLLOW-UP DATA FETCH ===');
-      debugPrint('Current date: $now');
-      debugPrint('Fetching from: $threeMonthsAgo');
-      debugPrint('Fetching to: $threeMonthsAhead');
       
       final followups = await getFollowups(
         fromDate: threeMonthsAgo.toIso8601String(),
         toDate: threeMonthsAhead.toIso8601String(),
       );
 
-      // Transform the data to match the dashboard calendar format based on your API response
+      // Transform based on your actual API response structure
       final transformedFollowups = followups.map((followup) {
-        // Parse the followup date from DD-MMM-YY format
         String originalDate = followup['followup date']?.toString() ?? '';
-        
-        debugPrint('=== INDIVIDUAL FOLLOWUP DEBUG ===');
-        debugPrint('Original API followup record: $followup');
-        debugPrint('Original date field: $originalDate');
-        
-        // Convert DD-MMM-YY to proper ISO date
         String convertedDate = _convertFollowupDate(originalDate);
         
-        final transformed = {
-          'id': followup['id']?.toString() ?? '',
+        return {
+          'id': DateTime.now().millisecondsSinceEpoch.toString(),
           'clientName': followup['Client']?.toString() ?? 'Unknown Client',
           'date': convertedDate,
-          'time': '00:00', // No time field in your API
-          'status': 'pending', // Default status since not in your API
+          'originalDate': originalDate,
+          'time': '00:00',
+          'status': 'pending',
           'remarks': followup['description']?.toString() ?? '',
           'type': 'follow-up',
-          'priority': followup['Priority']?.toString() ?? 'medium',
+          'priority': followup['Priority']?.toString() ?? 'N/A',
           'activity': followup['followup activity']?.toString() ?? '',
           'action': followup['followup Action']?.toString() ?? '',
-          'backgroundColor': followup['background_color']?.toString() ?? '#4CAF50',
+          'backgroundColor': followup['background_color']?.toString() ?? '#795548',
           'createdOn': followup['created on']?.toString() ?? '',
         };
-        
-        debugPrint('Transformed followup: $transformed');
-        debugPrint('================================');
-        
-        return transformed;
       }).toList();
 
-      debugPrint('=== FOLLOW-UP DATA FOR DASHBOARD ===');
-      debugPrint('Total follow-ups fetched: ${transformedFollowups.length}');
-      debugPrint('Date range: ${_formatDate(threeMonthsAgo.toIso8601String())} to ${_formatDate(threeMonthsAhead.toIso8601String())}');
-      
-      // Log each follow-up with its converted date
+      debugPrint('=== FOLLOW-UP DATA RESULT ===');
+      debugPrint('Total follow-ups: ${transformedFollowups.length}');
       for (var followup in transformedFollowups) {
-        debugPrint('Followup: ${followup['clientName']} - Converted date: ${followup['date']}');
+        debugPrint('${followup['clientName']} - ${followup['originalDate']}');
       }
-      debugPrint('===================================');
 
       return transformedFollowups;
     } catch (e) {
@@ -1252,7 +855,6 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  // ---------- GET TODAY'S FOLLOW-UPS ----------
   Future<List<Map<String, dynamic>>> getTodayFollowups() async {
     try {
       final now = DateTime.now();
@@ -1270,14 +872,12 @@ class DataService extends ChangeNotifier {
         }
       }).toList();
 
-      // Sort by time
       todayFollowups.sort((a, b) {
         final timeA = a['time']?.toString() ?? '00:00';
         final timeB = b['time']?.toString() ?? '00:00';
         return timeA.compareTo(timeB);
       });
 
-      debugPrint('Today\'s follow-ups count: ${todayFollowups.length}');
       return todayFollowups;
     } catch (e) {
       debugPrint('Error getTodayFollowups: $e');
@@ -1285,7 +885,6 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  // ---------- GET OVERDUE FOLLOW-UPS ----------
   Future<List<Map<String, dynamic>>> getOverdueFollowups() async {
     try {
       final now = DateTime.now();
@@ -1304,7 +903,6 @@ class DataService extends ChangeNotifier {
         }
       }).toList();
 
-      // Sort by date (oldest first)
       overdueFollowups.sort((a, b) {
         try {
           final dateA = DateTime.parse(a['date']?.toString() ?? '');
@@ -1315,7 +913,6 @@ class DataService extends ChangeNotifier {
         }
       });
 
-      debugPrint('Overdue follow-ups count: ${overdueFollowups.length}');
       return overdueFollowups;
     } catch (e) {
       debugPrint('Error getOverdueFollowups: $e');
@@ -1323,7 +920,6 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  // ---------- GET UPCOMING FOLLOW-UPS ----------
   Future<List<Map<String, dynamic>>> getUpcomingFollowups({int days = 7}) async {
     try {
       final now = DateTime.now();
@@ -1342,7 +938,6 @@ class DataService extends ChangeNotifier {
         }
       }).toList();
 
-      // Sort by date (nearest first)
       upcomingFollowups.sort((a, b) {
         try {
           final dateA = DateTime.parse(a['date']?.toString() ?? '');
@@ -1353,7 +948,6 @@ class DataService extends ChangeNotifier {
         }
       });
 
-      debugPrint('Upcoming follow-ups count (next $days days): ${upcomingFollowups.length}');
       return upcomingFollowups;
     } catch (e) {
       debugPrint('Error getUpcomingFollowups: $e');
@@ -1361,7 +955,6 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  // ---------- GET FOLLOW-UP STATS FOR DASHBOARD ----------
   Future<Map<String, dynamic>> getFollowupStats() async {
     try {
       final results = await Future.wait([
@@ -1375,17 +968,10 @@ class DataService extends ChangeNotifier {
         'overdue': results[1].length,
         'upcoming': results[2].length,
         'total': results[0].length + results[1].length + results[2].length,
-        'todayItems': results[0].take(3).toList(), // First 3 for preview
-        'overdueItems': results[1].take(3).toList(), // First 3 for preview
-        'upcomingItems': results[2].take(3).toList(), // First 3 for preview
+        'todayItems': results[0].take(3).toList(),
+        'overdueItems': results[1].take(3).toList(),
+        'upcomingItems': results[2].take(3).toList(),
       };
-
-      debugPrint('=== FOLLOW-UP STATS ===');
-      debugPrint('Today: ${stats['today']}');
-      debugPrint('Overdue: ${stats['overdue']}');
-      debugPrint('Upcoming: ${stats['upcoming']}');
-      debugPrint('Total: ${stats['total']}');
-      debugPrint('=====================');
 
       return stats;
     } catch (e) {
@@ -1402,29 +988,15 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  // ---------- REFRESH FOLLOW-UP DATA ----------
-  Future<void> refreshFollowupData() async {
-    try {
-      await getFollowupData();
-      notifyListeners();
-      debugPrint('Follow-up data refreshed and listeners notified');
-    } catch (e) {
-      debugPrint('Error refreshing follow-up data: $e');
-    }
-  }
-
-  // ---------- GET CALL ANALYTICS FOR DASHBOARD ----------
   Future<Map<String, dynamic>> getCallAnalytics() async {
     try {
       final callData = await getCallData();
       
       int totalCalls = 0;
       int todayCalls = 0;
-      
       for (var day in callData) {
         final calls = day['calls'] as int? ?? 0;
         totalCalls += calls;
-        // Fixed type casting issue
         if ((day['isToday'] as bool? ?? false) == true) {
           todayCalls = calls;
         }
@@ -1441,14 +1013,6 @@ class DataService extends ChangeNotifier {
         'performance': _getCallPerformance(todayCalls, averageCalls),
       };
 
-      debugPrint('=== CALL ANALYTICS ===');
-      debugPrint('Total Weekly: $totalCalls');
-      debugPrint('Today: $todayCalls');
-      debugPrint('Average: ${averageCalls.toStringAsFixed(1)}');
-      debugPrint('Best Day: ${analytics['bestDay']}');
-      debugPrint('Performance: ${analytics['performance']}');
-      debugPrint('=====================');
-
       return analytics;
     } catch (e) {
       debugPrint('Error getCallAnalytics: $e');
@@ -1463,7 +1027,6 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  // Helper method to find the best call day
   String _getBestCallDay(List<Map<String, dynamic>> callData) {
     if (callData.isEmpty) return 'N/A';
     
@@ -1476,12 +1039,10 @@ class DataService extends ChangeNotifier {
       
       return bestDay['day'] as String? ?? 'N/A';
     } catch (e) {
-      debugPrint('Error finding best call day: $e');
       return 'N/A';
     }
   }
 
-  // Helper method to get call performance indicator
   String _getCallPerformance(int todayCalls, double averageCalls) {
     if (averageCalls == 0) return 'Unknown';
     
@@ -1493,23 +1054,10 @@ class DataService extends ChangeNotifier {
       if (ratio >= 0.8) return 'Average';
       return 'Below Average';
     } catch (e) {
-      debugPrint('Error calculating performance: $e');
       return 'Unknown';
     }
   }
 
-  // ---------- REFRESH CALL DATA ----------
-  Future<void> refreshCallData() async {
-    try {
-      await getCallData();
-      notifyListeners();
-      debugPrint('Call data refreshed and listeners notified');
-    } catch (e) {
-      debugPrint('Error refreshing call data: $e');
-    }
-  }
-
-  // ---------- GET DASHBOARD SUMMARY ----------
   Future<Map<String, dynamic>> getDashboardSummary() async {
     try {
       final results = await Future.wait([
@@ -1520,13 +1068,10 @@ class DataService extends ChangeNotifier {
       final followupStats = results[0] as Map<String, dynamic>;
       final callAnalytics = results[1] as Map<String, dynamic>;
 
-      // Extract values safely to avoid type casting issues
       final overdueCount = followupStats['overdue'] as int? ?? 0;
       final todayCount = followupStats['today'] as int? ?? 0;
       final totalCount = followupStats['total'] as int? ?? 0;
       final performance = callAnalytics['performance'] as String? ?? 'Unknown';
-      final todayCallsCount = callAnalytics['todayCalls'] as int? ?? 0;
-      final weeklyCallsCount = callAnalytics['totalWeekly'] as int? ?? 0;
       final hasUrgent = overdueCount > 0 || todayCount > 0;
 
       final summary = {
@@ -1545,13 +1090,6 @@ class DataService extends ChangeNotifier {
           'totalActiveTasks': totalCount,
         }
       };
-
-      debugPrint('=== DASHBOARD SUMMARY ===');
-      debugPrint('Follow-ups - Today: $todayCount, Overdue: $overdueCount');
-      debugPrint('Calls - Today: $todayCallsCount, Weekly: $weeklyCallsCount');
-      debugPrint('Has Urgent: $hasUrgent');
-      debugPrint('Performance: $performance');
-      debugPrint('========================');
 
       return summary;
     } catch (e) {
@@ -1575,23 +1113,224 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  // ---------- REFRESH ALL DASHBOARD DATA ----------
+  // ========== REFRESH METHODS ==========
+
+  Future<void> refreshFollowupData() async {
+    try {
+      await getFollowupData();
+      notifyListeners();
+      debugPrint('Follow-up data refreshed');
+    } catch (e) {
+      debugPrint('Error refreshing follow-up data: $e');
+    }
+  }
+
+  Future<void> refreshCallData() async {
+    try {
+      await getCallData();
+      notifyListeners();
+      debugPrint('Call data refreshed');
+    } catch (e) {
+      debugPrint('Error refreshing call data: $e');
+    }
+  }
+
   Future<void> refreshDashboard() async {
     try {
       await Future.wait([
         refreshFollowupData(),
         refreshCallData(),
       ]);
-      debugPrint('Dashboard data refreshed successfully');
+      debugPrint('Dashboard refreshed successfully');
       notifyListeners();
     } catch (e) {
-      debugPrint('Error refreshing dashboard data: $e');
+      debugPrint('Error refreshing dashboard: $e');
     }
+  }
+
+  // ========== UTILITY METHODS ==========
+
+  String formatDateForDisplay(String? dateString) {
+    if (dateString == null || dateString.isEmpty) return 'N/A';
+    
+    try {
+      final date = DateTime.parse(dateString);
+      return DateFormat('MMM dd, yyyy').format(date);
+    } catch (e) {
+      return dateString;
+    }
+  }
+
+  String formatTimeForDisplay(String? timeString) {
+    if (timeString == null || timeString.isEmpty) return 'N/A';
+    
+    try {
+      final parts = timeString.split(':');
+      if (parts.length >= 2) {
+        final hour = int.parse(parts[0]);
+        final minute = int.parse(parts[1]);
+        
+        final period = hour >= 12 ? 'PM' : 'AM';
+        final displayHour = hour == 0 ? 12 : (hour > 12 ? hour - 12 : hour);
+        return '${displayHour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')} $period';
+      }
+      return timeString;
+    } catch (e) {
+      return timeString;
+    }
+  }
+
+  int getDaysUntilDate(String? dateString) {
+    if (dateString == null || dateString.isEmpty) return 0;
+    
+    try {
+      final date = DateTime.parse(dateString);
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final targetDay = DateTime(date.year, date.month, date.day);
+      
+      return targetDay.difference(today).inDays;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  bool isDateToday(String? dateString) {
+    if (dateString == null || dateString.isEmpty) return false;
+    
+    try {
+      final date = DateTime.parse(dateString);
+      final now = DateTime.now();
+      return date.year == now.year && 
+             date.month == now.month && 
+             date.day == now.day;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  bool isDateOverdue(String? dateString) {
+    if (dateString == null || dateString.isEmpty) return false;
+    
+    try {
+      final date = DateTime.parse(dateString);
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final targetDay = DateTime(date.year, date.month, date.day);
+      
+      return targetDay.isBefore(today);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  String getUrgencyLevel(String? dateString, String? priority) {
+    if (dateString == null || dateString.isEmpty) return 'unknown';
+    
+    try {
+      final daysUntil = getDaysUntilDate(dateString);
+      final priorityLevel = priority?.toLowerCase() ?? 'medium';
+      
+      if (daysUntil < 0) return 'overdue';
+      if (daysUntil == 0) return 'due_today';
+      if (daysUntil <= 1 && priorityLevel == 'high') return 'urgent';
+      if (daysUntil <= 3 && priorityLevel == 'high') return 'high';
+      if (daysUntil <= 7) return 'medium';
+      return 'low';
+    } catch (e) {
+      return 'unknown';
+    }
+  }
+
+  // ========== MOCK DATA GENERATORS (for fallback) ==========
+
+  List<Map<String, dynamic>> _generateMockCallData() {
+    final now = DateTime.now();
+    final weekStart = now.subtract(Duration(days: now.weekday - 1));
+    
+    return List.generate(7, (index) {
+      final date = weekStart.add(Duration(days: index));
+      final isToday = date.day == now.day && date.month == now.month && date.year == now.year;
+      final dayOfWeek = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][index];
+      
+      int callCount;
+      if (index < 5) { // Weekdays
+        callCount = isToday ? 12 : (8 + (index * 2) + (now.millisecond % 5));
+      } else { // Weekends
+        callCount = isToday ? 3 : (2 + (now.millisecond % 3));
+      }
+      
+      return {
+        'date': date.toIso8601String(),
+        'day': dayOfWeek,
+        'calls': callCount,
+        'isToday': isToday,
+      };
+    });
+  }
+
+  List<Map<String, dynamic>> _generateMockWeeklyData(DateTime weekStart) {
+    final now = DateTime.now();
+    
+    return List.generate(7, (index) {
+      final date = weekStart.add(Duration(days: index));
+      final isToday = date.day == now.day && 
+                      date.month == now.month && 
+                      date.year == now.year;
+      final dayOfWeek = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][index];
+      
+      int callCount = 0;
+      if (date.isBefore(now) || isToday) {
+        if (index < 5) { // Weekdays
+          callCount = isToday ? 12 : (8 + (index * 2) + (date.day % 5));
+        } else { // Weekends
+          callCount = isToday ? 3 : (1 + (date.day % 3));
+        }
+      }
+      
+      return {
+        'date': date.toIso8601String(),
+        'day': dayOfWeek,
+        'calls': callCount,
+        'isToday': isToday,
+        'isPastOrToday': date.isBefore(now.add(Duration(days: 1))),
+      };
+    });
+  }
+
+  Map<DateTime, int> _generateMockDailyCallData(DateTime month) {
+    final Map<DateTime, int> data = {};
+    final monthStart = DateTime(month.year, month.month, 1);
+    final monthEnd = DateTime(month.year, month.month + 1, 0);
+    final now = DateTime.now();
+    
+    for (int day = 1; day <= monthEnd.day; day++) {
+      final date = DateTime(month.year, month.month, day);
+      
+      if (date.isBefore(now) || _isSameDay(date, now)) {
+        int callCount = 0;
+        final dayOfWeek = date.weekday;
+        
+        if (dayOfWeek >= 1 && dayOfWeek <= 5) { // Weekdays
+          callCount = 5 + (day % 10) + ((date.hashCode % 8).abs());
+        } else { // Weekends
+          callCount = (day % 4) + ((date.hashCode % 3).abs());
+        }
+        
+        callCount = callCount.clamp(0, 20);
+        
+        if (callCount > 0) {
+          final normalizedDate = DateTime(date.year, date.month, date.day);
+          data[normalizedDate] = callCount;
+        }
+      }
+    }
+    
+    return data;
   }
 
   // ========== ADDITIONAL HELPER METHODS ==========
 
-  // ---------- GET WEEKLY CALL SUMMARY ----------
   Future<Map<String, dynamic>> getWeeklyCallSummary() async {
     try {
       final callData = await getCallData();
@@ -1614,7 +1353,7 @@ class DataService extends ChangeNotifier {
         }
       }
       
-      final summary = {
+      return {
         'daily': dailySummary,
         'total': totalCalls,
         'average': totalCalls / 7,
@@ -1622,8 +1361,6 @@ class DataService extends ChangeNotifier {
         'bestDay': bestDay,
         'weekData': callData,
       };
-      
-      return summary;
     } catch (e) {
       debugPrint('Error getWeeklyCallSummary: $e');
       return {
@@ -1637,7 +1374,6 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  // ---------- GET FOLLOWUP PRIORITY BREAKDOWN ----------
   Future<Map<String, int>> getFollowupPriorityBreakdown() async {
     try {
       final allFollowups = await getFollowupData();
@@ -1658,12 +1394,6 @@ class DataService extends ChangeNotifier {
         }
       }
       
-      debugPrint('=== PRIORITY BREAKDOWN ===');
-      priorityCount.forEach((priority, count) {
-        debugPrint('$priority: $count');
-      });
-      debugPrint('=========================');
-      
       return priorityCount;
     } catch (e) {
       debugPrint('Error getFollowupPriorityBreakdown: $e');
@@ -1671,7 +1401,6 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  // ---------- GET ACTIVITY TYPE BREAKDOWN ----------
   Future<Map<String, int>> getActivityTypeBreakdown() async {
     try {
       final allFollowups = await getFollowupData();
@@ -1685,12 +1414,6 @@ class DataService extends ChangeNotifier {
         }
       }
       
-      debugPrint('=== ACTIVITY BREAKDOWN ===');
-      activityCount.forEach((activity, count) {
-        debugPrint('$activity: $count');
-      });
-      debugPrint('=========================');
-      
       return activityCount;
     } catch (e) {
       debugPrint('Error getActivityTypeBreakdown: $e');
@@ -1698,144 +1421,17 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  // ---------- FORMAT DATE FOR DISPLAY ----------
-  String formatDateForDisplay(String? dateString) {
-    if (dateString == null || dateString.isEmpty) return 'N/A';
-    
-    try {
-      final date = DateTime.parse(dateString);
-      return DateFormat('MMM dd, yyyy').format(date);
-    } catch (e) {
-      debugPrint('Error formatting date for display: $e');
-      return dateString;
-    }
-  }
-
-  // ---------- FORMAT TIME FOR DISPLAY ----------
-  String formatTimeForDisplay(String? timeString) {
-    if (timeString == null || timeString.isEmpty) return 'N/A';
-    
-    try {
-      // Assuming timeString is in HH:mm format
-      final parts = timeString.split(':');
-      if (parts.length >= 2) {
-        final hour = int.parse(parts[0]);
-        final minute = int.parse(parts[1]);
-        
-        // Format to 12-hour format
-        final period = hour >= 12 ? 'PM' : 'AM';
-        final displayHour = hour == 0 ? 12 : (hour > 12 ? hour - 12 : hour);
-        return '${displayHour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')} $period';
-      }
-      return timeString;
-    } catch (e) {
-      debugPrint('Error formatting time for display: $e');
-      return timeString;
-    }
-  }
-
-  // ---------- GET DAYS UNTIL DATE ----------
-  int getDaysUntilDate(String? dateString) {
-    if (dateString == null || dateString.isEmpty) return 0;
-    
-    try {
-      final date = DateTime.parse(dateString);
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-      final targetDay = DateTime(date.year, date.month, date.day);
-      
-      return targetDay.difference(today).inDays;
-    } catch (e) {
-      debugPrint('Error calculating days until date: $e');
-      return 0;
-    }
-  }
-
-  // ---------- IS DATE TODAY ----------
-  bool isDateToday(String? dateString) {
-    if (dateString == null || dateString.isEmpty) return false;
-    
-    try {
-      final date = DateTime.parse(dateString);
-      final now = DateTime.now();
-      return date.year == now.year && 
-             date.month == now.month && 
-             date.day == now.day;
-    } catch (e) {
-      debugPrint('Error checking if date is today: $e');
-      return false;
-    }
-  }
-
-  // ---------- IS DATE OVERDUE ----------
-  bool isDateOverdue(String? dateString) {
-    if (dateString == null || dateString.isEmpty) return false;
-    
-    try {
-      final date = DateTime.parse(dateString);
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-      final targetDay = DateTime(date.year, date.month, date.day);
-      
-      return targetDay.isBefore(today);
-    } catch (e) {
-      debugPrint('Error checking if date is overdue: $e');
-      return false;
-    }
-  }
-
-  // ---------- GET URGENCY LEVEL ----------
-  String getUrgencyLevel(String? dateString, String? priority) {
-    if (dateString == null || dateString.isEmpty) return 'unknown';
-    
-    try {
-      final daysUntil = getDaysUntilDate(dateString);
-      final priorityLevel = priority?.toLowerCase() ?? 'medium';
-      
-      if (daysUntil < 0) return 'overdue';
-      if (daysUntil == 0) return 'due_today';
-      if (daysUntil <= 1 && priorityLevel == 'high') return 'urgent';
-      if (daysUntil <= 3 && priorityLevel == 'high') return 'high';
-      if (daysUntil <= 7) return 'medium';
-      return 'low';
-    } catch (e) {
-      debugPrint('Error getting urgency level: $e');
-      return 'unknown';
-    }
-  }
-
-  // ---------- GET PERFORMANCE INSIGHTS ----------
   Map<String, dynamic> getPerformanceInsights() {
-    try {
-      return {
-        'salesPersonName': salesPersonName ?? 'Unknown',
-        'companyName': companyName ?? 'Unknown',
-        'branchName': branchName ?? 'Unknown',
-        'sessionActive': hasValidSession,
-        'lastActivity': DateTime.now().toIso8601String(),
-        'appVersion': '1.0.0',
-      };
-    } catch (e) {
-      debugPrint('Error getting performance insights: $e');
-      return {
-        'salesPersonName': 'Unknown',
-        'companyName': 'Unknown',
-        'branchName': 'Unknown',
-        'sessionActive': false,
-        'lastActivity': DateTime.now().toIso8601String(),
-        'appVersion': '1.0.0',
-      };
-    }
+    return {
+      'salesPersonName': salesPersonName ?? 'Unknown',
+      'companyName': companyName ?? 'Unknown',
+      'branchName': branchName ?? 'Unknown',
+      'sessionActive': hasValidSession,
+      'lastActivity': DateTime.now().toIso8601String(),
+      'appVersion': '1.0.0',
+    };
   }
 
-  // ---------- CLEAR CACHE ----------
-  void clearCache() {
-    // Clear any cached data if needed
-    notifyListeners();
-    debugPrint('Cache cleared and listeners notified');
-  }
-
-  // ---------- GET APP VERSION INFO ----------
   Map<String, String> getAppInfo() {
     return {
       'version': '1.0.0',
@@ -1846,10 +1442,8 @@ class DataService extends ChangeNotifier {
     };
   }
 
-  // ---------- NETWORK STATUS CHECK ----------
   Future<bool> checkNetworkConnectivity() async {
     try {
-      // Simple connectivity check using a lightweight API call
       final response = await http.get(
         Uri.parse('https://httpbin.org/status/200'),
       ).timeout(const Duration(seconds: 5));
@@ -1861,7 +1455,6 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  // ---------- SYNC STATUS ----------
   Future<Map<String, dynamic>> getSyncStatus() async {
     try {
       final isConnected = await checkNetworkConnectivity();
@@ -1885,10 +1478,13 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  // ---------- DISPOSE RESOURCES ----------
+  void clearCache() {
+    notifyListeners();
+    debugPrint('Cache cleared');
+  }
+
   @override
   void dispose() {
-    // Clean up any resources if needed
     debugPrint('DataService disposed');
     super.dispose();
   }

@@ -25,6 +25,8 @@ dependencies:
   table_calendar: ^3.0.9
   logger: ^2.3.0
   provider: ^6.0.5
+  shared_preferences: ^2.2.2
+  connectivity_plus: ^4.0.2
   font_awesome_flutter: ^10.10.0
 
   # iOS-style icons
