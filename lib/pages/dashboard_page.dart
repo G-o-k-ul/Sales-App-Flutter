@@ -2,10 +2,12 @@ import 'dart:ui' as ui;
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:table_calendar/table_calendar.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import '../services/data_service.dart';
+import 'call_list_page.dart';
 
 // Color Constants
 class AppColors {
@@ -22,7 +24,6 @@ class AppColors {
   static const Color success = Color(0xFF4CAF50);
   static const Color warning = Color(0xFFFF9800);
   
-  // Pastel Sky Blue for consistent drawer and dialog backgrounds
   static const Color drawerBackground = Color(0xFFE8F4FD);
   static const Color dialogBackground = Color(0xFFE8F4FD);
 }
@@ -42,11 +43,17 @@ class CallDataPoint {
 
   factory CallDataPoint.fromMap(Map<String, dynamic> map) {
     final validatedMap = _validateApiResponse(map);
+    final parsedDate = _parseDateTime(validatedMap['date']?.toString()) ?? DateTime.now();
+    
+    final normalizedDate = DateTime(parsedDate.year, parsedDate.month, parsedDate.day);
+    final today = DateTime.now();
+    final normalizedToday = DateTime(today.year, today.month, today.day);
+    
     return CallDataPoint(
-      date: _parseDateTime(validatedMap['date']?.toString()) ?? DateTime.now(),
+      date: normalizedDate,
       calls: validatedMap['calls'] as int? ?? 0,
-      label: validatedMap['day']?.toString() ?? '',
-      isToday: validatedMap['isToday'] as bool? ?? false,
+      label: validatedMap['day']?.toString() ?? _getDayLabel(normalizedDate),
+      isToday: normalizedDate.isAtSameMomentAs(normalizedToday),
     );
   }
 
@@ -62,11 +69,17 @@ class CallDataPoint {
   static DateTime? _parseDateTime(String? dateValue) {
     if (dateValue == null || dateValue.isEmpty) return DateTime.now();
     try {
-      return DateTime.parse(dateValue);
+      final parsed = DateTime.parse(dateValue);
+      return DateTime(parsed.year, parsed.month, parsed.day);
     } catch (e) {
       debugPrint('Error parsing date: $dateValue - $e');
       return DateTime.now();
     }
+  }
+
+  static String _getDayLabel(DateTime date) {
+    const dayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    return dayLabels[date.weekday % 7];
   }
 }
 
@@ -92,10 +105,12 @@ class CallItem {
   factory CallItem.fromMap(Map<String, dynamic> map) {
     return CallItem(
       refId: map['ref_id']?.toString() ?? '',
-      clientName: map['client_name']?.toString() ?? 'Unknown Client',
+      clientName: map['client_name']?.toString() ?? 
+                 map['Client']?.toString() ?? 
+                 map['clientName']?.toString() ?? 'Unknown Client',
       contactName: map['contact_name']?.toString() ?? '',
       contactNo: map['contact_no']?.toString() ?? '',
-      callDate: _parseDate(map['call_date']),
+      callDate: _parseDate(map['call_date'] ?? map['date'] ?? map['Date']),
       callActivity: map['call_activity']?.toString() ?? '',
       remarks: map['remarks']?.toString() ?? '',
     );
@@ -286,35 +301,28 @@ class DashboardPage extends StatefulWidget {
 class _DashboardPageState extends State<DashboardPage> with TickerProviderStateMixin {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
-  // User data
   String salesPersonName = '';
   String companyName = '';
   String branchName = '';
   
-  // Followup data
   List<FollowupItem> followupData = [];
   bool isLoadingFollowups = true;
   
-  // Call data
   List<CallDataPoint> callData = [];
   Map<DateTime, int> dailyCallData = {};
   bool isLoadingCalls = true;
   
-  // State management
   bool hasDataLoaded = false;
   bool isRefreshing = false;
   String? errorMessage;
   
-  // Connectivity
   bool _isOnline = true;
   late StreamSubscription<ConnectivityResult> _connectivitySubscription;
   
-  // View state
   bool isWeeklyView = true;
   DateTime currentWeekStart = _getCurrentWeekStart();
   DateTime currentMonth = DateTime.now();
   
-  // Controllers
   late ScrollController _scrollController;
   late AnimationController _pulseController;
   late Animation<double> _pulseAnimation;
@@ -322,12 +330,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
   late PageController _weeklyPageController;
   late PageController _monthlyPageController;
   
-  // Calendar
-  late CalendarFormat _calendarFormat;
-  DateTime _focusedDay = DateTime.now();
-  DateTime? _selectedDay;
-
-  // Call details for selected date
   DateTime? _selectedDate;
   List<CallItem> _selectedDateCalls = [];
   bool _showCallDetails = false;
@@ -335,19 +337,18 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
   late AnimationController _detailsAnimationController;
   late Animation<double> _detailsSlideAnimation;
 
-  // Debouncing
   Timer? _refreshDebounce;
 
-  // Chart data for PageView
   Map<int, List<CallDataPoint>> _weeklyChartData = {};
   Map<int, Map<DateTime, int>> _monthlyChartData = {};
-  int _currentWeekIndex = 1000; // Start in middle for infinite scrolling
-  int _currentMonthIndex = 1000; // Start in middle for infinite scrolling
+  int _currentWeekIndex = 1000;
+  int _currentMonthIndex = 1000;
 
   static DateTime _getCurrentWeekStart() {
     final now = DateTime.now();
-    final weekday = now.weekday % 7;
-    return now.subtract(Duration(days: weekday));
+    final today = DateTime(now.year, now.month, now.day);
+    final daysSinceSunday = now.weekday % 7;
+    return today.subtract(Duration(days: daysSinceSunday));
   }
 
   @override
@@ -363,25 +364,21 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     _scrollController = ScrollController();
     _weeklyPageController = PageController(initialPage: _currentWeekIndex);
     _monthlyPageController = PageController(initialPage: _currentMonthIndex);
-    _calendarFormat = CalendarFormat.month;
-    _selectedDay = DateTime.now();
   }
 
   void _initializeAnimations() {
     _pulseController = AnimationController(
       duration: const Duration(milliseconds: 2000),
       vsync: this,
-    );
+    )..repeat(reverse: true);
     _pulseAnimation = Tween<double>(begin: 1.0, end: 1.1).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
-    _pulseController.repeat(reverse: true);
 
     _barAnimationController = AnimationController(
       duration: const Duration(milliseconds: 1500),
       vsync: this,
-    );
-    _barAnimationController.forward();
+    )..forward();
 
     _detailsAnimationController = AnimationController(
       duration: const Duration(milliseconds: 400),
@@ -436,9 +433,9 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
       builder: (context) {
         try {
           return child;
-        } catch (e) {
-          debugPrint('Error in widget: $e');
-          return _buildErrorWidget('An unexpected error occurred');
+        } catch (e, s) {
+          debugPrint('Error in widget: $e\n$s');
+          return _buildErrorWidget('An unexpected error occurred in the UI');
         }
       },
     );
@@ -470,14 +467,12 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
       ),
     );
   }
-
+  
   Future<void> _loadUserData() async {
     if (!mounted) return;
-    
     try {
       final dataService = Provider.of<DataService>(context, listen: false);
       await dataService.loadSession();
-      
       if (mounted) {
         setState(() {
           salesPersonName = dataService.salesPersonName ?? 'Sales Person';
@@ -498,9 +493,9 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     }
   }
 
+  // ✅ UPDATED: Use new DataService methods with enhanced error handling
   Future<void> _loadFollowupData() async {
     if (!mounted) return;
-    
     setState(() {
       isLoadingFollowups = true;
       errorMessage = null;
@@ -509,32 +504,28 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     try {
       final dataService = Provider.of<DataService>(context, listen: false);
       
-      const fromDate = '01-SEP-25';
-      const toDate = '31-OCT-25';
-
-      debugPrint('=== DASHBOARD FOLLOWUP LOAD ===');
-      debugPrint('From Date: $fromDate');
-      debugPrint('To Date: $toDate');
+      debugPrint('🔄 Loading followup data for dashboard...');
       
-      final followups = await dataService.getFollowups(
-        fromDate: fromDate,
-        toDate: toDate,
-      );
-
-      debugPrint('Dashboard followups received: ${followups.length}');
+      // ✅ Use the new enhanced followup data method
+      final followupStats = await dataService.getFollowupStats(forceRefresh: false);
+      
+      debugPrint('📋 Followup stats loaded: ${followupStats['total']} total');
+      
+      // Get actual followup items for display
+      final followupItemsData = await dataService.getFollowupData(forceRefresh: false);
       
       if (mounted) {
-        final followupItems = followups.map((item) => FollowupItem.fromMap(item)).toList();
-        
-        debugPrint('Dashboard mapped followup items: ${followupItems.length}');
+        final followupItems = followupItemsData.map((item) => FollowupItem.fromMap(item)).toList();
         
         setState(() {
           followupData = followupItems;
           isLoadingFollowups = false;
         });
+        
+        debugPrint('✅ Dashboard followup data loaded: ${followupItems.length} items');
       }
     } catch (e) {
-      debugPrint('Error loading followup data for dashboard: $e');
+      debugPrint('❌ Error loading followup data for dashboard: $e');
       if (mounted) {
         setState(() {
           followupData = [];
@@ -545,36 +536,87 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     }
   }
 
+  // ✅ UPDATED: Use new DataService methods with batch optimization
   Future<void> _loadCallData() async {
     if (!mounted) return;
-    
     setState(() {
       isLoadingCalls = true;
       errorMessage = null;
     });
-
+    
     try {
       final dataService = Provider.of<DataService>(context, listen: false);
-      final results = await Future.wait([
-        dataService.getWeeklyCallData(currentWeekStart),
-        dataService.getDailyCallData(currentMonth),
-      ]);
       
-      if (mounted) {
-        setState(() {
-          callData = (results[0] as List<Map<String, dynamic>>)
+      debugPrint('🔄 Loading call data for dashboard...');
+      
+      // ✅ Use the enhanced batch fetch method for better performance
+      final batchData = await dataService.batchFetchDashboardData(
+        forceRefresh: false,
+        specificWeek: currentWeekStart,
+        specificMonth: currentMonth,
+      );
+      
+      if (mounted && batchData.isNotEmpty) {
+        // Extract weekly data
+        final weeklyData = batchData['weeklyCallData'] ?? [];
+        final weeklyCallData = weeklyData.map((e) => CallDataPoint.fromMap(e)).toList();
+        
+        // Extract monthly data
+        Map<DateTime, int> monthlyData = {};
+        if (batchData.containsKey('monthlyCallData')) {
+          final monthlyItems = batchData['monthlyCallData'] ?? [];
+          for (var item in monthlyItems) {
+            try {
+              final date = DateTime.parse(item['date']);
+              final normalizedDate = DateTime(date.year, date.month, date.day);
+              monthlyData[normalizedDate] = item['calls'] as int? ?? 0;
+            } catch (e) {
+              debugPrint('Error parsing monthly data item: $e');
+            }
+          }
+        }
+        
+        // Fallback to individual methods if batch failed
+        if (weeklyCallData.isEmpty) {
+          debugPrint('⚠️  Batch fetch incomplete, using fallback methods');
+          
+          final results = await Future.wait([
+            dataService.getWeeklyCallData(currentWeekStart, forceRefresh: false),
+            dataService.getDailyCallData(currentMonth, forceRefresh: false),
+          ]);
+          
+          final fallbackWeeklyData = (results[0] as List<Map<String, dynamic>>)
               .map((e) => CallDataPoint.fromMap(e)).toList();
-          dailyCallData = results[1] as Map<DateTime, int>;
+          final fallbackMonthlyData = results[1] as Map<DateTime, int>;
           
-          // Cache the data for PageView
-          _weeklyChartData[_currentWeekIndex] = callData;
-          _monthlyChartData[_currentMonthIndex] = dailyCallData;
-          
-          isLoadingCalls = false;
-        });
+          setState(() {
+            callData = fallbackWeeklyData;
+            dailyCallData = Map.fromEntries(fallbackMonthlyData.entries.map((e) {
+              final normalizedDate = DateTime(e.key.year, e.key.month, e.key.day);
+              return MapEntry(normalizedDate, e.value);
+            }));
+            
+            _weeklyChartData[_currentWeekIndex] = callData;
+            _monthlyChartData[_currentMonthIndex] = dailyCallData;
+            isLoadingCalls = false;
+          });
+        } else {
+          setState(() {
+            callData = weeklyCallData;
+            dailyCallData = monthlyData;
+            
+            _weeklyChartData[_currentWeekIndex] = callData;
+            _monthlyChartData[_currentMonthIndex] = dailyCallData;
+            isLoadingCalls = false;
+          });
+        }
+        
+        debugPrint('✅ Dashboard call data loaded successfully');
+        debugPrint('   Weekly data: ${callData.length} days');
+        debugPrint('   Monthly data: ${dailyCallData.length} days with calls');
       }
     } catch (e) {
-      debugPrint('Error loading call data: $e');
+      debugPrint('❌ Error loading call data: $e');
       if (mounted) {
         setState(() {
           callData = [];
@@ -586,59 +628,61 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     }
   }
 
-  // Load data for specific week index
   Future<void> _loadWeeklyDataForIndex(int index) async {
     if (_weeklyChartData.containsKey(index)) return;
-    
     try {
       final dataService = Provider.of<DataService>(context, listen: false);
-      final weekOffset = index - _currentWeekIndex;
-      final weekStart = currentWeekStart.add(Duration(days: weekOffset * 7));
-      
-      // Prevent future weeks
+      final weekOffset = index - 1000;
+      final weekStart = _getCurrentWeekStart().add(Duration(days: weekOffset * 7));
       if (weekStart.isAfter(_getCurrentWeekStart())) return;
       
-      final weeklyData = await dataService.getWeeklyCallData(weekStart);
+      debugPrint('📅 Loading weekly data for index $index (${weekStart.toIso8601String().split('T')[0]})');
+      
+      final weeklyData = await dataService.getWeeklyCallData(weekStart, forceRefresh: false);
       
       if (mounted) {
         setState(() {
           _weeklyChartData[index] = weeklyData.map((e) => CallDataPoint.fromMap(e)).toList();
         });
+        debugPrint('✅ Weekly data loaded for index $index: ${weeklyData.length} days');
       }
     } catch (e) {
-      debugPrint('Error loading weekly data for index $index: $e');
+      debugPrint('❌ Error loading weekly data for index $index: $e');
     }
   }
 
-  // Load data for specific month index
   Future<void> _loadMonthlyDataForIndex(int index) async {
     if (_monthlyChartData.containsKey(index)) return;
-    
     try {
       final dataService = Provider.of<DataService>(context, listen: false);
-      final monthOffset = index - _currentMonthIndex;
-      final monthStart = DateTime(currentMonth.year, currentMonth.month + monthOffset, 1);
-      
-      // Prevent future months
+      final monthOffset = index - 1000;
+      final monthStart = DateTime(DateTime.now().year, DateTime.now().month + monthOffset, 1);
       final currentMonthStart = DateTime(DateTime.now().year, DateTime.now().month, 1);
       if (monthStart.isAfter(currentMonthStart)) return;
       
-      final monthlyData = await dataService.getDailyCallData(monthStart);
+      debugPrint('📅 Loading monthly data for index $index (${monthStart.year}-${monthStart.month.toString().padLeft(2, '0')})');
+      
+      final monthlyData = await dataService.getDailyCallData(monthStart, forceRefresh: false);
       
       if (mounted) {
-        setState(() {
-          _monthlyChartData[index] = monthlyData;
+        final normalizedMonthlyData = <DateTime, int>{};
+        monthlyData.forEach((date, count) {
+          final normalizedDate = DateTime(date.year, date.month, date.day);
+          normalizedMonthlyData[normalizedDate] = count;
         });
+        setState(() {
+          _monthlyChartData[index] = normalizedMonthlyData;
+        });
+        debugPrint('✅ Monthly data loaded for index $index: ${normalizedMonthlyData.length} days with calls');
       }
     } catch (e) {
-      debugPrint('Error loading monthly data for index $index: $e');
+      debugPrint('❌ Error loading monthly data for index $index: $e');
     }
   }
 
-  // Updated Profile Dialog with Professional Key-Value Layout
+  // ✅ UPDATED: Profile dialog with key-value format
   void _showProfileDialog() {
     final dataService = Provider.of<DataService>(context, listen: false);
-    
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -649,13 +693,8 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
         title: Container(
           padding: const EdgeInsets.all(20),
           decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              colors: [AppColors.primary, AppColors.primaryDark],
-            ),
-            borderRadius: BorderRadius.only(
-              topLeft: Radius.circular(16),
-              topRight: Radius.circular(16),
-            ),
+            gradient: LinearGradient(colors: [AppColors.primary, AppColors.primaryDark]),
+            borderRadius: BorderRadius.only(topLeft: Radius.circular(16), topRight: Radius.circular(16)),
           ),
           child: const Row(
             children: [
@@ -665,31 +704,24 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
                 child: Icon(Icons.person, color: AppColors.primary, size: 24),
               ),
               SizedBox(width: 12),
-              Text(
-                'Profile Information',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+              Text('Profile Information', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
             ],
           ),
         ),
-        content: Container(
+        content: SizedBox(
           width: double.maxFinite,
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildProfileRow('Sales Person', dataService.salesPersonName ?? 'N/A'),
-                _buildProfileRow('Company Name', dataService.companyName ?? 'N/A'),
-                _buildProfileRow('Company Reference', dataService.companyRefId ?? 'N/A'),
-                _buildProfileRow('Branch', dataService.branchName ?? 'N/A'),
-                _buildProfileRow('User ID', dataService.userId ?? 'N/A'),
-                _buildProfileRow('User Name', dataService.userName ?? 'N/A'),
-                _buildProfileRow('Employee Reference', dataService.employeeRefId ?? 'N/A'),
+                _buildProfileRow('Sales Person', dataService.salesPersonName ?? ''),
+                _buildProfileRow('Company Name', dataService.companyName ?? ''),
+                _buildProfileRow('Company Reference', dataService.companyRefId ?? ''),
+                _buildProfileRow('Branch', dataService.branchName ?? ''),
+                _buildProfileRow('User ID', dataService.userId ?? ''),
+                _buildProfileRow('User Name', dataService.userName ?? ''),
+                _buildProfileRow('Employee Reference', dataService.employeeRefId ?? ''),
               ],
             ),
           ),
@@ -697,44 +729,47 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text(
-              'Close',
-              style: TextStyle(
-                color: AppColors.primary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+            child: const Text('Close', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.w600)),
           ),
         ],
       ),
     );
   }
 
+  // ✅ UPDATED: Profile row with key-value format like client list
   Widget _buildProfileRow(String label, String value) {
+    final hasValue = value.isNotEmpty;
+    
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8.0),
+      padding: const EdgeInsets.only(bottom: 8), // Reduced spacing
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Key
           SizedBox(
-            width: 120,
+            width: 140, // Slightly wider for longer labels
             child: Text(
               '$label:',
               style: const TextStyle(
                 fontSize: 14,
+                color: AppColors.textSecondary,
                 fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary,
               ),
             ),
           ),
-          const SizedBox(width: 12),
+          
+          // Value
           Expanded(
             child: Text(
-              value,
-              style: const TextStyle(
+              hasValue ? value : '',
+              style: TextStyle(
                 fontSize: 14,
-                color: AppColors.textSecondary,
+                color: hasValue ? AppColors.textPrimary : Colors.grey,
+                fontWeight: hasValue ? FontWeight.w500 : FontWeight.normal,
+                height: 1.1, // Compact line height
               ),
+              maxLines: 2, // Allow up to 2 lines if needed
+              overflow: TextOverflow.ellipsis,
             ),
           ),
         ],
@@ -742,7 +777,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     );
   }
 
-  // Updated Drawer with pastel sky blue background
   Widget _buildDrawer() {
     final items = [
       ['Call List', '/callList', FontAwesomeIcons.phone, AppColors.primary],
@@ -759,10 +793,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
         padding: EdgeInsets.zero,
         children: <Widget>[
           UserAccountsDrawerHeader(
-            accountName: Text(
-              salesPersonName, 
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)
-            ),
+            accountName: Text(salesPersonName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             accountEmail: Text('$companyName • $branchName'),
             currentAccountPicture: const CircleAvatar(
               backgroundColor: Colors.white, 
@@ -770,24 +801,12 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
             ),
             decoration: const BoxDecoration(color: AppColors.primary),
           ),
-          
-          // Navigation Items
           ...items.map((item) => ListTile(
-            leading: Icon(
-              item[2] as IconData, 
-              color: AppColors.primaryDark, 
-              size: 20
-            ),
-            title: Text(
-              item[0] as String,
-              style: const TextStyle(color: AppColors.textPrimary),
-            ),
+            leading: Icon(item[2] as IconData, color: AppColors.primaryDark, size: 20),
+            title: Text(item[0] as String, style: const TextStyle(color: AppColors.textPrimary)),
             onTap: () => _navigateTo(context, item[1] as String),
           )),
-          
           const Divider(color: AppColors.cardBorder),
-          
-          // Profile (Direct menu item)
           ListTile(
             leading: const Icon(Icons.person_outline, color: AppColors.primaryDark, size: 20),
             title: const Text('Profile', style: TextStyle(color: AppColors.textPrimary)),
@@ -796,10 +815,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
               _showProfileDialog();
             },
           ),
-          
           const Divider(color: AppColors.cardBorder),
-          
-          // Logout
           ListTile(
             leading: const Icon(Icons.logout, color: AppColors.error),
             title: const Text('Logout', style: TextStyle(color: AppColors.textPrimary)),
@@ -813,14 +829,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     );
   }
 
-  Widget buildDashboardItem(
-    BuildContext context, 
-    String label, 
-    String route, 
-    IconData iconData, 
-    Color color, 
-    double iconSize
-  ) {
+  Widget buildDashboardItem(BuildContext context, String label, String route, IconData iconData, Color color, double iconSize) {
     return Semantics(
       label: '$label navigation button',
       button: true,
@@ -836,21 +845,12 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(
-                  iconData, 
-                  size: iconSize * 0.8,
-                  color: color,
-                ),
+                Icon(iconData, size: iconSize * 0.8, color: color),
                 SizedBox(height: iconSize * 0.15),
                 Text(
                   label,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
-                    letterSpacing: 0.1,
-                  ),
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textPrimary, letterSpacing: 0.1),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -869,26 +869,14 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
   }
 
   Widget _buildModernReminderAppBar() {
-    debugPrint('=== REMINDER BAR DEBUG ===');
-    debugPrint('isLoadingFollowups: $isLoadingFollowups');
-    debugPrint('followupData.length: ${followupData.length}');
-    
     if (isLoadingFollowups && followupData.isEmpty) {
-      debugPrint('Showing loading state');
       return _buildLoadingReminderBar();
     }
-
     final analysis = SmartReminderSystem.analyzeReminders(followupData);
-    
-    debugPrint('Analysis - hasAnyItems: ${analysis.hasAnyItems}');
-    debugPrint('Analysis - totalActiveItems: ${analysis.totalActiveItems}');
-    debugPrint('=========================');
-
     if (!analysis.hasAnyItems) {
       return _buildAllClearReminderBar();
     }
-
-    return _buildWithErrorBoundary(_buildActiveReminderBar(analysis));
+    return _buildActiveReminderBar(analysis);
   }
 
   Widget _buildActiveReminderBar(ReminderAnalysis analysis) {
@@ -903,19 +891,10 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: (analysis.hasUrgentItems 
-            ? const Color(0xFFFFB74D) 
-            : AppColors.accent
-          ).withOpacity(0.3), 
-          width: 1.5
-        ),
+        border: Border.all(color: (analysis.hasUrgentItems ? const Color(0xFFFFB74D) : AppColors.accent).withOpacity(0.3), width: 1.5),
         boxShadow: [
           BoxShadow(
-            color: (analysis.hasUrgentItems 
-              ? AppColors.warning 
-              : AppColors.primary
-            ).withOpacity(0.1), 
+            color: (analysis.hasUrgentItems ? AppColors.warning : AppColors.primary).withOpacity(0.1), 
             blurRadius: 15, 
             offset: const Offset(0, 5)
           )
@@ -928,11 +907,10 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 ScaleTransition(
-                  scale: analysis.hasUrgentItems 
-                    ? _pulseAnimation 
-                    : const AlwaysStoppedAnimation(1.0),
+                  scale: analysis.hasUrgentItems ? _pulseAnimation : const AlwaysStoppedAnimation(1.0),
                   child: Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
@@ -944,19 +922,14 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
                       borderRadius: BorderRadius.circular(16),
                       boxShadow: [
                         BoxShadow(
-                          color: (analysis.hasUrgentItems 
-                            ? AppColors.error 
-                            : AppColors.primary
-                          ).withOpacity(0.4), 
+                          color: (analysis.hasUrgentItems ? AppColors.error : AppColors.primary).withOpacity(0.4), 
                           blurRadius: 12, 
                           offset: const Offset(0, 4)
                         )
                       ],
                     ),
                     child: Icon(
-                      analysis.hasUrgentItems 
-                        ? Icons.notifications_active_rounded 
-                        : Icons.schedule_rounded, 
+                      analysis.hasUrgentItems ? Icons.notifications_active_rounded : Icons.schedule_rounded, 
                       color: Colors.white, 
                       size: 24
                     ),
@@ -968,33 +941,24 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        analysis.hasUrgentItems 
-                          ? '🚨 Urgent Reminders' 
-                          : '📅 Upcoming Tasks',
+                        analysis.hasUrgentItems ? '🚨 Urgent Reminders' : '📅 Upcoming Tasks',
                         style: TextStyle(
                           fontSize: 16, 
                           fontWeight: FontWeight.w800, 
-                          color: analysis.hasUrgentItems 
-                            ? const Color(0xFFBF360C) 
-                            : AppColors.primaryDark
+                          color: analysis.hasUrgentItems ? const Color(0xFFBF360C) : AppColors.primaryDark
                         ),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 4), 
                       Text(
                         SmartReminderSystem.generateReminderMessage(analysis), 
-                        style: const TextStyle(
-                          fontSize: 13, 
-                          color: AppColors.textSecondary
-                        )
+                        style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)
                       ),
                     ],
                   ),
                 ),
                 _buildReminderActionButton(
                   Icons.visibility_rounded, 
-                  analysis.hasUrgentItems 
-                    ? AppColors.error 
-                    : AppColors.primary, 
+                  analysis.hasUrgentItems ? AppColors.error : AppColors.primary, 
                   () => Navigator.pushNamed(context, '/followupList')
                 ),
               ],
@@ -1010,32 +974,22 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFFF3E5F5), Color(0xFFE1BEE7)]
-        ),
+        gradient: const LinearGradient(colors: [Color(0xFFF3E5F5), Color(0xFFE1BEE7)]),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: const Color(0xFF9C27B0).withOpacity(0.3), 
-          width: 1.5
-        ),
+        border: Border.all(color: const Color(0xFF9C27B0).withOpacity(0.3), width: 1.5),
       ),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(12),
             decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                colors: [Color(0xFFAB47BC), Color(0xFF9C27B0)]
-              ),
+              gradient: LinearGradient(colors: [Color(0xFFAB47BC), Color(0xFF9C27B0)]),
               borderRadius: BorderRadius.all(Radius.circular(16)),
             ),
             child: const SizedBox(
               width: 24,
               height: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-              ),
+              child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation<Color>(Colors.white)),
             ),
           ),
           const SizedBox(width: 16),
@@ -1043,23 +997,9 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '⏳ Loading Reminders', 
-                  style: TextStyle(
-                    fontSize: 16, 
-                    fontWeight: FontWeight.w800, 
-                    color: Color(0xFF4A148C)
-                  )
-                ),
+                Text('⏳ Loading Reminders', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF4A148C))),
                 SizedBox(height: 4),
-                Text(
-                  'Checking for pending follow-ups...', 
-                  style: TextStyle(
-                    fontSize: 13, 
-                    color: Color(0xFF6A1B9A), 
-                    fontWeight: FontWeight.w500
-                  )
-                ),
+                Text('Checking for pending follow-ups...', style: TextStyle(fontSize: 13, color: Color(0xFF6A1B9A), fontWeight: FontWeight.w500)),
               ],
             ),
           ),
@@ -1073,67 +1013,30 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFFE8F5E9), Color(0xFFC8E6C9)]
-        ),
+        gradient: const LinearGradient(colors: [Color(0xFFE8F5E9), Color(0xFFC8E6C9)]),
         borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-          color: AppColors.success.withOpacity(0.3), 
-          width: 1.5
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.success.withOpacity(0.1), 
-            blurRadius: 15, 
-            offset: const Offset(0, 5)
-          )
-        ],
+        border: Border.all(color: AppColors.success.withOpacity(0.3), width: 1.5),
+        boxShadow: [BoxShadow(color: AppColors.success.withOpacity(0.1), blurRadius: 15, offset: const Offset(0, 5))],
       ),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF66BB6A), AppColors.success]
-              ),
+              gradient: const LinearGradient(colors: [Color(0xFF66BB6A), AppColors.success]),
               borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.success.withOpacity(0.4), 
-                  blurRadius: 8, 
-                  offset: const Offset(0, 3)
-                )
-              ],
+              boxShadow: [BoxShadow(color: AppColors.success.withOpacity(0.4), blurRadius: 8, offset: const Offset(0, 3))],
             ),
-            child: const Icon(
-              Icons.check_circle_outline_rounded, 
-              color: Colors.white, 
-              size: 24
-            ),
+            child: const Icon(Icons.check_circle_outline_rounded, color: Colors.white, size: 24),
           ),
           const SizedBox(width: 16),
           const Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '✨ All Clear!', 
-                  style: TextStyle(
-                    fontSize: 16, 
-                    fontWeight: FontWeight.w800, 
-                    color: Color(0xFF2E7D32)
-                  )
-                ),
+                Text('✨ All Clear!', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF2E7D32))),
                 SizedBox(height: 4),
-                Text(
-                  'No urgent follow-ups today.', 
-                  style: TextStyle(
-                    fontSize: 13, 
-                    color: Color(0xFF388E3C), 
-                    fontWeight: FontWeight.w500
-                  )
-                ),
+                Text('No urgent follow-ups today.', style: TextStyle(fontSize: 13, color: Color(0xFF388E3C), fontWeight: FontWeight.w500)),
               ],
             ),
           ),
@@ -1141,17 +1044,9 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
             onPressed: () => Navigator.pushNamed(context, '/followupList'),
             style: TextButton.styleFrom(
               backgroundColor: const Color(0xFFA5D6A7), 
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12)
-              )
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))
             ),
-            child: const Text(
-              'View All', 
-              style: TextStyle(
-                color: Color(0xFF2E7D32), 
-                fontWeight: FontWeight.w600
-              )
-            ),
+            child: const Text('View All', style: TextStyle(color: Color(0xFF2E7D32), fontWeight: FontWeight.w600)),
           ),
         ],
       ),
@@ -1166,13 +1061,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
         decoration: BoxDecoration(
           color: color,
           borderRadius: BorderRadius.circular(10),
-          boxShadow: [
-            BoxShadow(
-              color: color.withOpacity(0.4), 
-              blurRadius: 8, 
-              offset: const Offset(0, 3)
-            )
-          ],
+          boxShadow: [BoxShadow(color: color.withOpacity(0.4), blurRadius: 8, offset: const Offset(0, 3))],
         ),
         child: Icon(icon, color: Colors.white, size: 16),
       ),
@@ -1185,34 +1074,17 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
       children: [
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 20),
-          child: Text(
-            "Quick Actions",
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
-            ),
-          ),
+          child: Text("Quick Actions", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
         ),
         const SizedBox(height: 15),
-        
         Container(
           margin: const EdgeInsets.symmetric(horizontal: 20),
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
             color: AppColors.surface,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: AppColors.cardBorder,
-              width: 1.5,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.accent.withOpacity(0.3),
-                blurRadius: 8,
-                offset: const Offset(0, 4),
-              ),
-            ],
+            border: Border.all(color: AppColors.cardBorder, width: 1.5),
+            boxShadow: [BoxShadow(color: AppColors.accent.withOpacity(0.3), blurRadius: 8, offset: const Offset(0, 4))],
           ),
           child: GridView.builder(
             shrinkWrap: true,
@@ -1225,14 +1097,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
               childAspectRatio: 0.9,
             ),
             itemBuilder: (context, index) {
-              return buildDashboardItem(
-                context,
-                items[index][0] as String,
-                items[index][1] as String,
-                items[index][2] as IconData,
-                items[index][3] as Color,
-                iconSize,
-              );
+              return buildDashboardItem(context, items[index][0] as String, items[index][1] as String, items[index][2] as IconData, items[index][3] as Color, iconSize);
             },
           ),
         ),
@@ -1240,7 +1105,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     );
   }
 
-  // UPDATED: This widget has been corrected
   Widget _buildCallActivityViewSelector() {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 4),
@@ -1248,54 +1112,32 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
         children: [
           Expanded(
             child: GestureDetector(
-              onTap: () => _setViewMode(false), // Sets isWeeklyView = true
+              onTap: () => _setViewMode(false),
               child: Container(
                 padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
                 decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      // Show border when isWeeklyView is TRUE
-                      color: isWeeklyView ? AppColors.primary : Colors.transparent,
-                      width: 3,
-                    ),
-                  ),
+                  border: Border(bottom: BorderSide(color: isWeeklyView ? AppColors.primary : Colors.transparent, width: 3)),
                 ),
                 child: Text(
                   'Week',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 14,
-                    // Make font bold when isWeeklyView is TRUE
-                    fontWeight: isWeeklyView ? FontWeight.bold : FontWeight.normal,
-                    color: isWeeklyView ? AppColors.primary : AppColors.textSecondary,
-                  ),
+                  style: TextStyle(fontSize: 14, fontWeight: isWeeklyView ? FontWeight.bold : FontWeight.normal, color: isWeeklyView ? AppColors.primary : AppColors.textSecondary),
                 ),
               ),
             ),
           ),
           Expanded(
             child: GestureDetector(
-              onTap: () => _setViewMode(true), // Sets isWeeklyView = false
+              onTap: () => _setViewMode(true),
               child: Container(
                 padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
                 decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      // Show border when isWeeklyView is FALSE
-                      color: !isWeeklyView ? AppColors.primary : Colors.transparent,
-                      width: 3,
-                    ),
-                  ),
+                  border: Border(bottom: BorderSide(color: !isWeeklyView ? AppColors.primary : Colors.transparent, width: 3)),
                 ),
                 child: Text(
                   'Month',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 14,
-                    // Make font bold when isWeeklyView is FALSE
-                    fontWeight: !isWeeklyView ? FontWeight.bold : FontWeight.normal,
-                    color: !isWeeklyView ? AppColors.primary : AppColors.textSecondary,
-                  ),
+                  style: TextStyle(fontSize: 14, fontWeight: !isWeeklyView ? FontWeight.bold : FontWeight.normal, color: !isWeeklyView ? AppColors.primary : AppColors.textSecondary),
                 ),
               ),
             ),
@@ -1305,11 +1147,9 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     );
   }
 
-  // UPDATED: This method has been simplified for clarity
   void _setViewMode(bool isMonthly) {
     final bool newIsWeeklyView = !isMonthly;
-    if (newIsWeeklyView == isWeeklyView) return; // Already in the correct mode
-    
+    if (newIsWeeklyView == isWeeklyView) return;
     _closeCallDetails();
     setState(() {
       isWeeklyView = newIsWeeklyView;
@@ -1324,31 +1164,31 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
       child: PageView.builder(
         controller: _monthlyPageController,
         onPageChanged: (index) {
+          if (index > 1000) {
+            _monthlyPageController.jumpToPage(1000);
+            return;
+          }
           if (mounted) {
             setState(() {
               _currentMonthIndex = index;
               final monthOffset = index - 1000;
               currentMonth = DateTime(DateTime.now().year, DateTime.now().month + monthOffset, 1);
             });
-            
             _loadMonthlyDataForIndex(index - 1);
-            _loadMonthlyDataForIndex(index + 1);
           }
         },
         itemBuilder: (context, index) {
           final monthOffset = index - 1000;
           final targetMonth = DateTime(DateTime.now().year, DateTime.now().month + monthOffset, 1);
-          
-          final currentMonthStart = DateTime(DateTime.now().year, DateTime.now().month, 1);
-          if (targetMonth.isAfter(currentMonthStart)) {
+          if (targetMonth.isAfter(DateTime(DateTime.now().year, DateTime.now().month, 1))) {
             return Container();
           }
-          
           return FutureBuilder(
             future: _ensureMonthlyDataLoaded(index),
             builder: (context, snapshot) {
               final monthData = _monthlyChartData[index] ?? {};
-              return _buildMonthlyBubbleChartContent(targetMonth, monthData);
+              final bool isLastMonth = index >= 1000;
+              return _buildMonthlyBubbleChartContent(targetMonth, monthData, isLastMonth);
             },
           );
         },
@@ -1362,46 +1202,44 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
       child: PageView.builder(
         controller: _weeklyPageController,
         onPageChanged: (index) {
+          if (index > 1000) {
+            _weeklyPageController.jumpToPage(1000);
+            return;
+          }
           if (mounted) {
             setState(() {
               _currentWeekIndex = index;
               final weekOffset = index - 1000;
               currentWeekStart = _getCurrentWeekStart().add(Duration(days: weekOffset * 7));
             });
-            
             _loadWeeklyDataForIndex(index - 1);
-            _loadWeeklyDataForIndex(index + 1);
           }
         },
         itemBuilder: (context, index) {
           final weekOffset = index - 1000;
           final targetWeekStart = _getCurrentWeekStart().add(Duration(days: weekOffset * 7));
-          
           if (targetWeekStart.isAfter(_getCurrentWeekStart())) {
             return Container();
           }
-          
           return FutureBuilder(
             future: _ensureWeeklyDataLoaded(index),
             builder: (context, snapshot) {
               final weekData = _weeklyChartData[index] ?? [];
+              final bool isLastWeek = index >= 1000;
               return Column(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F8E9), 
-                      borderRadius: BorderRadius.circular(8)
-                    ),
-                    child: Text(
-                      _formatWeekPeriod(targetWeekStart),
-                      textAlign: TextAlign.center, 
-                      style: const TextStyle(
-                        fontSize: 12, 
-                        fontWeight: FontWeight.w600, 
-                        color: Color(0xFF558B2F)
-                      )
-                    ),
+                  Row(
+                    children: [
+                      _buildNavButton(Icons.chevron_left, _navigatePrevious),
+                      Expanded(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
+                          decoration: BoxDecoration(color: const Color(0xFFF1F8E9), borderRadius: BorderRadius.circular(8)),
+                          child: Text(_formatWeekPeriod(targetWeekStart), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF558B2F))),
+                        ),
+                      ),
+                      _buildNavButton(Icons.chevron_right, isLastWeek ? null : _navigateNext),
+                    ],
                   ),
                   const SizedBox(height: 16),
                   Expanded(child: _buildWeeklyBarChartContent(weekData)),
@@ -1426,42 +1264,38 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     }
   }
 
-  // Updated Monthly Calendar with Better Spacing and Today Highlight
-  Widget _buildMonthlyBubbleChartContent(DateTime targetMonth, Map<DateTime, int> monthData) {
+  Widget _buildMonthlyBubbleChartContent(DateTime targetMonth, Map<DateTime, int> monthData, bool isLastMonth) {
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
     final daysInMonth = DateTime(targetMonth.year, targetMonth.month + 1, 0).day;
     final firstDayOfMonth = DateTime(targetMonth.year, targetMonth.month, 1);
     final startWeekday = firstDayOfMonth.weekday % 7;
     
-    final maxCalls = monthData.values.fold<int>(0, (max, calls) => calls > max ? calls : max);
     final totalCalls = monthData.values.fold<int>(0, (sum, calls) => sum + calls);
     
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       child: Column(
         children: [
-          Text(
-            _formatMonth(targetMonth),
-            style: const TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '${totalCalls.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (Match m) => '${m[1]},')} Calls',
-            style: const TextStyle(
-              fontSize: 14,
-              color: AppColors.textSecondary,
-            ),
+          Row(
+            children: [
+              _buildNavButton(Icons.chevron_left, _navigatePrevious),
+              Expanded(
+                child: Column(
+                  children: [
+                    Text(_formatMonth(targetMonth), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
+                    const SizedBox(height: 4),
+                    Text('$totalCalls Calls', style: const TextStyle(fontSize: 14, color: AppColors.textSecondary)),
+                  ],
+                ),
+              ),
+              _buildNavButton(Icons.chevron_right, isLastMonth ? null : _navigateNext),
+            ],
           ),
           const SizedBox(height: 16),
-          
-          // Day labels row
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
+            children: const [
               Text('Sun', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
               Text('Mon', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
               Text('Tue', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
@@ -1471,31 +1305,20 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
               Text('Sat', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
             ],
           ),
-          
           const SizedBox(height: 8),
-          
           Expanded(
             child: GridView.builder(
               physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 7,
-                mainAxisSpacing: 6,
-                crossAxisSpacing: 6,
-                childAspectRatio: 1,
-              ),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7, mainAxisSpacing: 6, crossAxisSpacing: 6, childAspectRatio: 1),
               itemCount: daysInMonth + startWeekday,
               itemBuilder: (context, index) {
-                if (index < startWeekday) {
-                  return const SizedBox.shrink();
-                }
-                
+                if (index < startWeekday) return const SizedBox.shrink();
                 final day = index - startWeekday + 1;
                 final date = DateTime(targetMonth.year, targetMonth.month, day);
                 final normalizedDate = DateTime(date.year, date.month, date.day);
                 final calls = monthData[normalizedDate] ?? 0;
-                final isToday = _isSameDay(date, now);
-                
-                return _buildImprovedBubbleDay(day, calls, maxCalls, isToday, date);
+                final isToday = _isSameDay(date, today);
+                return _buildImprovedBubbleDay(day, calls, calls, isToday, date);
               },
             ),
           ),
@@ -1504,7 +1327,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     );
   }
 
-  // Updated Bubble Day - Only Show Date Number, Highlight Today
   Widget _buildImprovedBubbleDay(int day, int calls, int maxCalls, bool isToday, DateTime date) {
     if (calls == 0) {
       return Container(
@@ -1516,11 +1338,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
         child: Center(
           child: Text(
             day.toString(),
-            style: TextStyle(
-              color: isToday ? AppColors.primary : Colors.grey[500],
-              fontWeight: isToday ? FontWeight.bold : FontWeight.normal,
-              fontSize: 14,
-            ),
+            style: TextStyle(color: isToday ? AppColors.primary : Colors.grey, fontWeight: isToday ? FontWeight.bold : FontWeight.normal, fontSize: 14),
           ),
         ),
       );
@@ -1533,10 +1351,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     }
 
     Color bubbleColor = AppColors.accent;
-    
-    if (isToday) {
-      bubbleColor = AppColors.primary;
-    }
+    if (isToday) bubbleColor = AppColors.primary;
 
     return GestureDetector(
       onTap: () => _onDateSelected(date),
@@ -1547,29 +1362,18 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           color: bubbleColor,
           shape: BoxShape.circle,
           border: isToday ? Border.all(color: AppColors.primaryDark, width: 2) : null,
-          boxShadow: [
-            BoxShadow(
-              color: bubbleColor.withOpacity(0.4),
-              blurRadius: 4,
-              offset: const Offset(0, 2),
-            ),
-          ],
+          boxShadow: [BoxShadow(color: bubbleColor.withOpacity(0.4), blurRadius: 4, offset: const Offset(0, 2))],
         ),
         child: Center(
           child: Text(
             day.toString(),
-            style: TextStyle(
-              color: Colors.white,
-              fontWeight: isToday ? FontWeight.bold : FontWeight.w600,
-              fontSize: 14,
-            ),
+            style: TextStyle(color: Colors.white, fontWeight: isToday ? FontWeight.bold : FontWeight.w600, fontSize: 14),
           ),
         ),
       ),
     );
   }
 
-  // Updated Weekly Bar Chart - Orange for Today, Gray for Future
   Widget _buildWeeklyBarChartContent(List<CallDataPoint> weekData) {
     if (weekData.isEmpty) {
       return _buildEmptyChart('No call data available', Icons.bar_chart);
@@ -1577,6 +1381,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
 
     final maxCalls = weekData.fold<int>(0, (max, item) => item.calls > max ? item.calls : max);
     final today = DateTime.now();
+    final normalizedToday = DateTime(today.year, today.month, today.day);
     
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1585,7 +1390,8 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
         crossAxisAlignment: CrossAxisAlignment.end,
         children: weekData.map((dataPoint) {
           final barHeight = maxCalls > 0 ? (dataPoint.calls / maxCalls) * 60.0 : 0.0;
-          final isFuture = dataPoint.date.isAfter(DateTime(today.year, today.month, today.day));
+          final isFuture = dataPoint.date.isAfter(normalizedToday);
+          final isToday = _isSameDay(dataPoint.date, normalizedToday);
           
           return Expanded(
             child: GestureDetector(
@@ -1598,62 +1404,33 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
                   children: [
                     Text(
                       dataPoint.calls.toString(), 
-                      style: TextStyle(
-                        fontSize: 9, 
-                        fontWeight: FontWeight.bold, 
-                        color: dataPoint.isToday 
-                          ? const Color(0xFFE65100) 
-                          : isFuture 
-                            ? Colors.grey[400]
-                            : AppColors.textSecondary
-                      )
+                      style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: isToday ? const Color(0xFFE65100) : isFuture ? Colors.grey : AppColors.textSecondary)
                     ),
                     const SizedBox(height: 4),
-                    AnimatedBuilder(
-                      animation: _barAnimationController,
-                      builder: (context, child) {
-                        final animatedHeight = barHeight * CurvedAnimation(
-                          parent: _barAnimationController, 
-                          curve: Curves.easeOutCubic
-                        ).value;
-                        return Container(
-                          width: 16.0,
-                          height: animatedHeight.clamp(2.0, 60.0),
-                          decoration: BoxDecoration(
-                            gradient: dataPoint.isToday 
-                                ? const LinearGradient(
-                                    colors: [Color(0xFFFFB74D), Color(0xFFFF9800)],
-                                    begin: Alignment.bottomCenter,
-                                    end: Alignment.topCenter,
-                                  )
-                                : isFuture
-                                  ? LinearGradient(
-                                      colors: [Colors.grey[300]!, Colors.grey[400]!],
-                                      begin: Alignment.bottomCenter,
-                                      end: Alignment.topCenter,
-                                    )
-                                  : const LinearGradient(
-                                      colors: [AppColors.accent, AppColors.primary],
-                                      begin: Alignment.bottomCenter,
-                                      end: Alignment.topCenter,
-                                    ),
-                            borderRadius: const BorderRadius.all(Radius.circular(3)),
-                          ),
-                        );
-                      },
+                    Flexible(
+                      child: AnimatedBuilder(
+                        animation: _barAnimationController,
+                        builder: (context, child) {
+                          final animatedHeight = barHeight * CurvedAnimation(parent: _barAnimationController, curve: Curves.easeOutCubic).value;
+                          return Container(
+                            width: 16.0,
+                            height: animatedHeight.clamp(2.0, 60.0),
+                            decoration: BoxDecoration(
+                              gradient: isToday 
+                                  ? const LinearGradient(colors: [Color(0xFFFFB74D), Color(0xFFFF9800)], begin: Alignment.bottomCenter, end: Alignment.topCenter)
+                                  : isFuture
+                                    ? LinearGradient(colors: [Colors.grey, Colors.grey], begin: Alignment.bottomCenter, end: Alignment.topCenter)
+                                    : const LinearGradient(colors: [AppColors.accent, AppColors.primary], begin: Alignment.bottomCenter, end: Alignment.topCenter),
+                              borderRadius: const BorderRadius.all(Radius.circular(3)),
+                            ),
+                          );
+                        },
+                      ),
                     ),
                     const SizedBox(height: 6),
                     Text(
                       dataPoint.label, 
-                      style: TextStyle(
-                        fontSize: 9, 
-                        fontWeight: dataPoint.isToday ? FontWeight.bold : FontWeight.normal, 
-                        color: dataPoint.isToday 
-                          ? const Color(0xFFE65100) 
-                          : isFuture 
-                            ? Colors.grey[400]
-                            : AppColors.textSecondary
-                      )
+                      style: TextStyle(fontSize: 9, fontWeight: isToday ? FontWeight.bold : FontWeight.normal, color: isToday ? const Color(0xFFE65100) : isFuture ? Colors.grey : AppColors.textSecondary)
                     ),
                   ],
                 ),
@@ -1666,114 +1443,138 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
   }
 
   Widget _buildCallGraphHeader() {
-    return Column(
-      children: [
-        Row(
-          children: [
-            _buildNavButton(
-              Icons.chevron_left, 
-              () => _navigatePrevious()
-            ),
-            Expanded(
-              child: _buildCallActivityViewSelector(),
-            ),
-            _buildNavButton(
-              Icons.chevron_right, 
-              () => _navigateNext()
-            ),
-          ],
-        ),
-      ],
-    );
+    return _buildCallActivityViewSelector();
   }
 
   void _navigatePrevious() {
     if (isWeeklyView) {
-      _weeklyPageController.previousPage(
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeInOut,
-      );
+      _weeklyPageController.previousPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
     } else {
-      _monthlyPageController.previousPage(
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeInOut,
-      );
+      _monthlyPageController.previousPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
     }
   }
 
   void _navigateNext() {
     if (isWeeklyView) {
-      final currentWeek = _getCurrentWeekStart();
-      final targetWeek = currentWeekStart.add(const Duration(days: 7));
-      if (targetWeek.isAfter(currentWeek)) return;
-      
-      _weeklyPageController.nextPage(
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeInOut,
-      );
+      if(_currentWeekIndex >= 1000) return;
+      _weeklyPageController.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
     } else {
-      final currentMonthStart = DateTime(DateTime.now().year, DateTime.now().month, 1);
-      final targetMonth = DateTime(currentMonth.year, currentMonth.month + 1, 1);
-      if (targetMonth.isAfter(currentMonthStart)) return;
-      
-      _monthlyPageController.nextPage(
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeInOut,
-      );
+      if(_currentMonthIndex >= 1000) return;
+      _monthlyPageController.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
     }
   }
 
+  // ✅ CRITICAL UPDATE: Use enhanced DataService method for date selection
   Future<void> _onDateSelected(DateTime selectedDate) async {
+    final normalizedSelectedDate = DateTime(selectedDate.year, selectedDate.month, selectedDate.day);
+    
+    debugPrint('🎯 Dashboard date selected: $normalizedSelectedDate');
+    
     setState(() {
-      _selectedDate = selectedDate;
+      _selectedDate = normalizedSelectedDate;
       _showCallDetails = true;
       _selectedDateCalls = [];
       _isLoadingCallDetails = true;
     });
 
-    await _loadCallDetailsForDate(selectedDate);
+    await _loadCallDetailsForDate(normalizedSelectedDate);
     
     if (_showCallDetails) {
       _detailsAnimationController.forward();
       Future.delayed(const Duration(milliseconds: 200), () {
         if (mounted && _scrollController.hasClients) {
-          _scrollController.animateTo(
-            _scrollController.position.maxScrollExtent + 100,
-            duration: const Duration(milliseconds: 600),
-            curve: Curves.easeInOut,
-          );
+          _scrollController.animateTo(_scrollController.position.maxScrollExtent, duration: const Duration(milliseconds: 600), curve: Curves.easeInOut);
         }
       });
     }
   }
 
+  // ✅ COMPLETELY REWRITTEN: Use new DataService method with enhanced error handling
   Future<void> _loadCallDetailsForDate(DateTime date) async {
     try {
       final dataService = Provider.of<DataService>(context, listen: false);
-      
-      final fromDate = date.toIso8601String();
-      final toDate = date.add(const Duration(days: 1)).toIso8601String();
-      
-      final calls = await dataService.getCalls(
-        fromDate: fromDate,
-        toDate: toDate,
+
+      debugPrint('📞 Loading call details for dashboard date: $date');
+
+      // ✅ Use the new enhanced method from DataService
+      final callDetails = await dataService.getCallDetailsForDate(
+        date,
+        forceRefresh: false, // Use cache if available for better performance
       );
       
+      debugPrint('✅ Dashboard call details loaded: ${callDetails.length} calls');
+      
       if (mounted) {
-        final callItems = calls.map((call) => CallItem.fromMap(call)).toList();
+        // Convert to CallItem objects
+        final callItems = callDetails.map((call) => CallItem.fromMap(call)).toList();
+        
+        // Additional client-side filtering for extra safety
+        final filteredCalls = callItems.where((call) {
+          if (call.callDate == null) return false;
+          final callDateNormalized = DateTime(call.callDate!.year, call.callDate!.month, call.callDate!.day);
+          final selectedDateNormalized = DateTime(date.year, date.month, date.day);
+          return callDateNormalized.isAtSameMomentAs(selectedDateNormalized);
+        }).toList();
+        
+        debugPrint('📞 Final filtered calls for dashboard: ${filteredCalls.length}');
         
         setState(() {
-          _selectedDateCalls = callItems;
+          _selectedDateCalls = filteredCalls;
           _isLoadingCallDetails = false;
         });
+        
+        // Show success message if calls found
+        if (filteredCalls.isNotEmpty && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Row(
+                children: [
+                  const Icon(Icons.check_circle, color: Colors.white, size: 18),
+                  const SizedBox(width: 10),
+                  Text(
+                    '${filteredCalls.length} call${filteredCalls.length > 1 ? 's' : ''} found for ${_formatDetailDate(date)}',
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ],
+              ),
+              backgroundColor: AppColors.success,
+              behavior: SnackBarBehavior.floating,
+              margin: const EdgeInsets.all(16),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+        }
       }
     } catch (e) {
-      debugPrint('Error loading call details: $e');
+      debugPrint('❌ Error loading call details for dashboard: $e');
       if (mounted) {
         setState(() {
           _selectedDateCalls = [];
           _isLoadingCallDetails = false;
         });
+        
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(Icons.error_outline, color: Colors.white, size: 18),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Failed to load call details: ${e.toString()}',
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.all(16),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            duration: const Duration(seconds: 3),
+          ),
+        );
       }
     }
   }
@@ -1788,6 +1589,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     });
   }
 
+  // ✅ UPDATED: Use enhanced DataService refresh methods
   Future<void> _refreshDashboard() async {
     if (isRefreshing) return;
     
@@ -1799,15 +1601,93 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
         await _checkConnectivity();
         
         if (_isOnline) {
+          final dataService = Provider.of<DataService>(context, listen: false);
+          
+          debugPrint('🔄 Refreshing dashboard with enhanced methods...');
+          
+          // ✅ Use the smart refresh method from DataService
+          await dataService.smartRefresh(
+            forceAll: false,
+            specificSections: ['calls', 'followups'],
+          );
+          
+          // Reload local data
           await Future.wait([
-            _loadUserData(),
-            _loadFollowupData(),
-            _loadCallData(),
+            _loadUserData(), 
+            _loadFollowupData(), 
+            _loadCallData()
           ]);
           
+          // Refresh call details if visible
           if (_showCallDetails && _selectedDate != null) {
             await _loadCallDetailsForDate(_selectedDate!);
           }
+          
+          debugPrint('✅ Dashboard refresh completed successfully');
+          
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: const Row(
+                  children: [
+                    Icon(Icons.refresh, color: Colors.white, size: 18),
+                    SizedBox(width: 10),
+                    Text('Dashboard refreshed successfully', style: TextStyle(fontSize: 13)),
+                  ],
+                ),
+                backgroundColor: AppColors.success,
+                behavior: SnackBarBehavior.floating,
+                margin: const EdgeInsets.all(16),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                duration: const Duration(seconds: 1),
+              ),
+            );
+          }
+        } else {
+          debugPrint('⚠️  Skipping refresh - device is offline');
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: const Row(
+                  children: [
+                    Icon(Icons.wifi_off, color: Colors.white, size: 18),
+                    SizedBox(width: 10),
+                    Text('No internet connection', style: TextStyle(fontSize: 13)),
+                  ],
+                ),
+                backgroundColor: AppColors.warning,
+                behavior: SnackBarBehavior.floating,
+                margin: const EdgeInsets.all(16),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                duration: const Duration(seconds: 2),
+              ),
+            );
+          }
+        }
+      } catch (e) {
+        debugPrint('❌ Dashboard refresh failed: $e');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Row(
+                children: [
+                  const Icon(Icons.error, color: Colors.white, size: 18),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Refresh failed: ${e.toString()}',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
+              backgroundColor: AppColors.error,
+              behavior: SnackBarBehavior.floating,
+              margin: const EdgeInsets.all(16),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              duration: const Duration(seconds: 3),
+            ),
+          );
         }
       } finally {
         if (mounted) {
@@ -1824,17 +1704,8 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: AppColors.cardBorder,
-          width: 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.accent.withOpacity(0.3),
-            blurRadius: 15, 
-            offset: const Offset(0, 5)
-          )
-        ],
+        border: Border.all(color: AppColors.cardBorder, width: 1.5),
+        boxShadow: [BoxShadow(color: AppColors.accent.withOpacity(0.3), blurRadius: 15, offset: const Offset(0, 5))],
       ),
       child: Column(
         children: [
@@ -1847,17 +1718,9 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
   }
 
   Widget _buildCallGraphWithErrorHandling() {
-    if (errorMessage != null) {
-      return _buildErrorState();
-    }
-    
-    if (isLoadingCalls) {
-      return _buildLoadingChart();
-    }
-    
-    return _buildWithErrorBoundary(
-      isWeeklyView ? _buildSwipeableWeeklyBarChart() : _buildSwipeableMonthlyBubbleChart()
-    );
+    if (errorMessage != null) return _buildErrorState();
+    if (isLoadingCalls) return _buildLoadingChart();
+    return _buildWithErrorBoundary(isWeeklyView ? _buildSwipeableWeeklyBarChart() : _buildSwipeableMonthlyBubbleChart());
   }
 
   Widget _buildEmptyChart(String message, IconData icon) {
@@ -1867,12 +1730,9 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 32, color: Colors.grey[400]),
+            Icon(icon, size: 32, color: Colors.grey),
             const SizedBox(height: 8),
-            Text(
-              message,
-              style: TextStyle(color: Colors.grey[600], fontSize: 12),
-            ),
+            Text(message, style: TextStyle(color: Colors.grey, fontSize: 12)),
           ],
         ),
       ),
@@ -1888,10 +1748,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           children: [
             const CircularProgressIndicator(color: AppColors.primary),
             const SizedBox(height: 12),
-            Text(
-              'Loading chart data...',
-              style: TextStyle(color: Colors.grey[600], fontSize: 12),
-            ),
+            Text('Loading chart data...', style: TextStyle(color: Colors.grey, fontSize: 12)),
           ],
         ),
       ),
@@ -1907,11 +1764,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           children: [
             Icon(Icons.error_outline, size: 32, color: AppColors.error),
             const SizedBox(height: 8),
-            Text(
-              errorMessage ?? 'Could not load chart',
-              style: const TextStyle(color: AppColors.error, fontSize: 12),
-              textAlign: TextAlign.center,
-            ),
+            Text(errorMessage ?? 'Could not load chart', style: const TextStyle(color: AppColors.error, fontSize: 12), textAlign: TextAlign.center),
             const SizedBox(height: 8),
             ElevatedButton(
               onPressed: _refreshDashboard,
@@ -1928,60 +1781,38 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     );
   }
 
+  // ✅ CRITICAL UPDATE: Enhanced call details section with navigation to Call List
   Widget _buildCallDetailsSection() {
-    if (!_showCallDetails || _selectedDate == null) {
-      return const SizedBox.shrink();
-    }
-
+    if (!_showCallDetails || _selectedDate == null) return const SizedBox.shrink();
     return SlideTransition(
-      position: Tween<Offset>(
-        begin: const Offset(0, 1),
-        end: const Offset(0, 0),
-      ).animate(_detailsSlideAnimation),
+      position: Tween<Offset>(begin: const Offset(0, 1), end: const Offset(0, 0)).animate(_detailsSlideAnimation),
       child: Container(
         margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
         decoration: BoxDecoration(
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: AppColors.cardBorder,
-            width: 1.5,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.accent.withOpacity(0.3),
-              blurRadius: 20,
-              offset: const Offset(0, 8),
-            ),
-          ],
+          border: Border.all(color: AppColors.cardBorder, width: 1.5),
+          boxShadow: [BoxShadow(color: AppColors.accent.withOpacity(0.3), blurRadius: 20, offset: const Offset(0, 8))],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildSimpleCallDetailsHeader(),
-            if (_isLoadingCallDetails)
-              _buildLoadingState()
-            else if (_selectedDateCalls.isEmpty)
-              _buildEmptyCallState()
-            else
-              _buildSimpleCallList(),
+            _buildEnhancedCallDetailsHeader(),
+            if (_isLoadingCallDetails) _buildLoadingState()
+            else if (_selectedDateCalls.isEmpty) _buildEmptyCallState()
+            else _buildEnhancedCallList(),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildSimpleCallDetailsHeader() {
+  Widget _buildEnhancedCallDetailsHeader() {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [AppColors.primary, AppColors.primaryDark],
-        ),
-        borderRadius: BorderRadius.only(
-          topLeft: Radius.circular(16),
-          topRight: Radius.circular(16),
-        ),
+        gradient: LinearGradient(colors: [AppColors.primary, AppColors.primaryDark]),
+        borderRadius: BorderRadius.only(topLeft: Radius.circular(16), topRight: Radius.circular(16)),
       ),
       child: Row(
         children: [
@@ -1991,53 +1822,72 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Call List',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(
-                  _formatDetailDate(_selectedDate!),
-                  style: TextStyle(
-                    color: Colors.white.withOpacity(0.9),
-                    fontSize: 13,
-                  ),
-                ),
+                const Text('Call Details', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+                Text(_formatDetailDate(_selectedDate!), style: TextStyle(color: Colors.white.withOpacity(0.9), fontSize: 13)),
               ],
             ),
           ),
+          if (!_isLoadingCallDetails && _selectedDateCalls.isNotEmpty) ...[
+            Container(
+              margin: const EdgeInsets.only(right: 8),
+              child: TextButton(
+                onPressed: () => _navigateToFilteredCallList(_selectedDate!),
+                style: TextButton.styleFrom(
+                  backgroundColor: Colors.white.withOpacity(0.2),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.list, color: Colors.white, size: 14),
+                    const SizedBox(width: 4),
+                    Text(
+                      'View All ${_selectedDateCalls.length}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           if (!_isLoadingCallDetails)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.2),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                '${_selectedDateCalls.length} calls',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 12,
-                ),
-              ),
+              decoration: BoxDecoration(color: Colors.white.withOpacity(0.2), borderRadius: BorderRadius.circular(12)),
+              child: Text('${_selectedDateCalls.length} calls', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12)),
             ),
           const SizedBox(width: 8),
           GestureDetector(
             onTap: _closeCallDetails,
             child: Container(
               padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.2),
-                shape: BoxShape.circle,
-              ),
+              decoration: BoxDecoration(color: Colors.white.withOpacity(0.2), shape: BoxShape.circle),
               child: const Icon(Icons.close, color: Colors.white, size: 16),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  // ✅ NEW: Navigate to filtered call list page
+  void _navigateToFilteredCallList(DateTime selectedDate) {
+    final dataService = Provider.of<DataService>(context, listen: false);
+    
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => CallListPage(
+          dataService: dataService,
+          initialFromDate: selectedDate,
+          initialToDate: selectedDate,
+          filterTitle: 'Calls for ${_formatDetailDate(selectedDate)}',
+        ),
       ),
     );
   }
@@ -2050,13 +1900,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           children: [
             CircularProgressIndicator(color: AppColors.primary),
             SizedBox(height: 12),
-            Text(
-              'Loading call details...',
-              style: TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 14,
-              ),
-            ),
+            Text('Loading call details...', style: TextStyle(color: AppColors.textSecondary, fontSize: 14)),
           ],
         ),
       ),
@@ -2069,68 +1913,123 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
       child: Center(
         child: Column(
           children: [
-            Icon(Icons.phone_disabled, 
-                 size: 48, 
-                 color: Colors.grey[400]),
+            Icon(Icons.phone_disabled, size: 48, color: Colors.grey),
             const SizedBox(height: 12),
-            Text(
-              'No calls found for this date',
-              style: TextStyle(
-                color: Colors.grey[600],
-                fontSize: 16,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
+            Text('No calls found for this date', style: TextStyle(color: Colors.grey, fontSize: 16, fontWeight: FontWeight.w500)),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildSimpleCallList() {
+  // ✅ NEW: Enhanced call list with navigation option
+  Widget _buildEnhancedCallList() {
     return Container(
       constraints: const BoxConstraints(maxHeight: 300),
-      child: ListView.separated(
-        padding: const EdgeInsets.all(16),
-        itemCount: _selectedDateCalls.length,
-        separatorBuilder: (context, index) => 
-            Divider(color: Colors.grey[200], height: 1),
-        itemBuilder: (context, index) {
-          final call = _selectedDateCalls[index];
-          return _buildSimpleCallItem(call);
-        },
+      child: Column(
+        children: [
+          // Show limited calls with option to view more
+          Expanded(
+            child: ListView.separated(
+              padding: const EdgeInsets.all(16),
+              itemCount: _selectedDateCalls.take(3).length, // ✅ Show only first 3
+              separatorBuilder: (context, index) => Divider(color: Colors.grey.withOpacity(0.3), height: 1),
+              itemBuilder: (context, index) {
+                final call = _selectedDateCalls[index];
+                return _buildEnhancedCallItem(call);
+              },
+            ),
+          ),
+          
+          // ✅ NEW: Show "View All" button if more calls exist
+          if (_selectedDateCalls.length > 3)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: AppColors.cardBorder, width: 1)),
+              ),
+              child: SizedBox(
+                width: double.infinity,
+                child: TextButton.icon(
+                  onPressed: () => _navigateToFilteredCallList(_selectedDate!),
+                  icon: const Icon(Icons.list, size: 18, color: AppColors.primary),
+                  label: Text(
+                    'View All ${_selectedDateCalls.length} Calls',
+                    style: const TextStyle(
+                      color: AppColors.primary,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                    ),
+                  ),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    backgroundColor: AppColors.primary.withOpacity(0.1),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
 
-  Widget _buildSimpleCallItem(CallItem call) {
+  // ✅ NEW: Enhanced call item with better information
+  Widget _buildEnhancedCallItem(CallItem call) {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         children: [
+          // Call icon
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: AppColors.primary.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Icon(Icons.call, color: AppColors.primary, size: 16),
+          ),
+          const SizedBox(width: 12),
+          
+          // Call details
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  call.clientName,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  call.clientName, 
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textPrimary), 
+                  maxLines: 1, 
+                  overflow: TextOverflow.ellipsis
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  call.callDate != null 
-                    ? _formatCallDate(call.callDate!)
-                    : 'No date available',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
+                if (call.contactName.isNotEmpty && call.contactName != 'N/A') ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    call.contactName,
+                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
+                ],
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    if (call.contactNo.isNotEmpty && call.contactNo != 'N/A') ...[
+                      Icon(Icons.phone, size: 12, color: AppColors.textSecondary),
+                      const SizedBox(width: 4),
+                      Text(
+                        call.contactNo,
+                        style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
+                    Icon(Icons.access_time, size: 12, color: AppColors.textSecondary),
+                    const SizedBox(width: 4),
+                    Text(
+                      call.callDate != null ? _formatCallDate(call.callDate!) : 'No date',
+                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -2141,8 +2040,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
   }
 
   String _formatCallDate(DateTime date) {
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-                    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     final day = date.day.toString().padLeft(2, '0');
     final month = months[date.month - 1];
     final year = date.year;
@@ -2152,27 +2050,20 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
   }
 
   String _formatDetailDate(DateTime date) {
-    const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
-    ];
     const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     return '${days[date.weekday % 7]}, ${months[date.month - 1]} ${date.day}, ${date.year}';
   }
 
-  Widget _buildNavButton(IconData icon, VoidCallback onPressed) {
+  Widget _buildNavButton(IconData icon, VoidCallback? onPressed) {
+    final bool isEnabled = onPressed != null;
     return GestureDetector(
       onTap: onPressed,
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 8),
         padding: const EdgeInsets.all(6),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF5F5F5), 
-          shape: BoxShape.circle, 
-          border: Border.all(color: const Color(0xFFE0E0E0))
-        ),
-        child: Icon(icon, size: 18, color: AppColors.textSecondary),
+        decoration: BoxDecoration(color: const Color(0xFFF5F5F5), shape: BoxShape.circle, border: Border.all(color: const Color(0xFFE0E0E0))),
+        child: Icon(icon, size: 18, color: isEnabled ? AppColors.textSecondary : Colors.grey),
       ),
     );
   }
@@ -2183,23 +2074,19 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
   }
 
   String _formatDate(DateTime date) {
-    const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
-    ];
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     return '${months[date.month - 1]} ${date.day}';
   }
 
   String _formatMonth(DateTime date) {
-    const months = [
-      'January', 'February', 'March', 'April', 'May', 'June',
-      'July', 'August', 'September', 'October', 'November', 'December'
-    ];
+    const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
     return '${months[date.month - 1]} ${date.year}';
   }
 
   bool _isSameDay(DateTime a, DateTime b) {
-    return a.year == b.year && a.month == b.month && a.day == b.day;
+    final normalizedA = DateTime(a.year, a.month, a.day);
+    final normalizedB = DateTime(b.year, b.month, b.day);
+    return normalizedA.isAtSameMomentAs(normalizedB);
   }
 
   void _logout(BuildContext context) {
@@ -2209,30 +2096,25 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
       builder: (context) => AlertDialog(
         backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        content: const Text(
-          'Are you sure you want to logout?', 
-          style: TextStyle(color: AppColors.textPrimary, fontSize: 16)
-        ),
+        content: const Text('Are you sure you want to logout?', style: TextStyle(color: AppColors.textPrimary, fontSize: 16)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context), 
-            child: const Text(
-              'Cancel', 
-              style: TextStyle(color: AppColors.textSecondary)
-            )
+            child: const Text('Cancel', style: TextStyle(color: AppColors.textSecondary))
           ),
           ElevatedButton(
             onPressed: () async {
               Navigator.pop(context);
-              await dataService.clearSession();
+              
+              // ✅ Use enhanced logout with cache clearing
+              await dataService.clearAllData(); // This now clears cache too
+              
               if (mounted) Navigator.pushReplacementNamed(context, '/login');
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.error,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8)
-              ),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
             child: const Text('Logout'),
           ),
@@ -2244,6 +2126,11 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
   void _navigateTo(BuildContext context, String routeName) {
     Navigator.pop(context);
     Navigator.pushNamed(context, routeName);
+  }
+
+  // ✅ NEW: Helper method to format time
+  String _formatTime(DateTime time) {
+    return DateFormat('HH:mm').format(time);
   }
 
   @override
@@ -2290,16 +2177,33 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           ],
         ),
         actions: [
+          // ✅ Enhanced connectivity indicator
           if (!_isOnline)
             Container(
               margin: const EdgeInsets.only(right: 8),
               padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
+              decoration: const BoxDecoration(
                 color: AppColors.error,
                 shape: BoxShape.circle,
               ),
               child: const Icon(Icons.wifi_off, color: Colors.white, size: 16),
             ),
+          
+          // ✅ NEW: Refresh indicator when refreshing
+          if (isRefreshing)
+            Container(
+              margin: const EdgeInsets.only(right: 8),
+              padding: const EdgeInsets.all(8),
+              child: const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                ),
+              ),
+            ),
+          
           IconButton(
             onPressed: () => _logout(context),
             icon: const Icon(
@@ -2324,45 +2228,35 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Welcome Section
+              // ✅ UPDATED: Removed online status indicator from header
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      "Welcome, $salesPersonName",
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.textPrimary
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      "$companyName • $branchName",
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: AppColors.textSecondary,
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text("Welcome, $salesPersonName", style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
+                              const SizedBox(height: 4),
+                              Text("$companyName • $branchName", style: const TextStyle(fontSize: 14, color: AppColors.textSecondary)),
+                            ],
+                          ),
+                        ),
+                        // ✅ REMOVED: Online/Offline status indicator
+                      ],
                     ),
                   ],
                 ),
               ),
-              
               const SizedBox(height: 15),
-
-              // Modern Reminder Bar
               _buildModernReminderAppBar(),
-
               const SizedBox(height: 20),
-
-              // Quick Actions Section
               _buildQuickActionsSection(width, crossAxisCount, iconSize, items),
-
               const SizedBox(height: 25),
-              
-              // Loading State or Call Analytics
               if (!hasDataLoaded)
                 const Center(
                   child: Padding(
@@ -2371,31 +2265,40 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
                       children: [
                         CircularProgressIndicator(color: AppColors.primary),
                         SizedBox(height: 16),
-                        Text(
-                          'Loading dashboard...',
-                          style: TextStyle(color: AppColors.textSecondary),
-                        ),
+                        Text('Loading dashboard...', style: TextStyle(color: AppColors.textSecondary)),
                       ],
                     )
                   )
                 )
               else ...[
-                // Call Analytics Section (title only once)
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 20),
-                  child: Text(
-                    "Call Analytics", 
-                    style: TextStyle(
-                      fontSize: 18, 
-                      fontWeight: FontWeight.bold, 
-                      color: AppColors.textPrimary
-                    )
-                  ),
+                Row(
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 20),
+                      child: Text("Call Analytics", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
+                    ),
+                    const Spacer(),
+                    // ✅ NEW: Manual refresh button for call data
+                    Padding(
+                      padding: const EdgeInsets.only(right: 20),
+                      child: IconButton(
+                        onPressed: isRefreshing ? null : () async {
+                          final dataService = Provider.of<DataService>(context, listen: false);
+                          await dataService.refreshCallData(force: true);
+                          await _loadCallData();
+                        },
+                        icon: Icon(
+                          Icons.refresh,
+                          color: isRefreshing ? Colors.grey : AppColors.primary,
+                          size: 20,
+                        ),
+                        tooltip: 'Refresh call data',
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 15),
                 _buildCallActivityBarGraph(),
-                
-                // Call Details Section
                 _buildCallDetailsSection(),
                 const SizedBox(height: 30),
               ],
@@ -2410,16 +2313,20 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.copyright_rounded, color: Colors.grey[600], size: 14),
+            Icon(Icons.copyright_rounded, color: Colors.grey, size: 14),
             const SizedBox(width: 8),
             Text(
               "Powered by Fresa Technologies", 
-              style: TextStyle(
-                fontSize: 12, 
-                color: Colors.grey[600], 
-                fontWeight: FontWeight.w500
-              )
+              style: TextStyle(fontSize: 12, color: Colors.grey, fontWeight: FontWeight.w500)
             ),
+            // ✅ NEW: Show data freshness indicator
+            if (hasDataLoaded) ...[
+              const SizedBox(width: 16),
+              Text(
+                "• Last updated: ${_formatTime(DateTime.now())}", 
+                style: TextStyle(fontSize: 10, color: Colors.grey.withOpacity(0.7))
+              ),
+            ],
           ],
         ),
       ),

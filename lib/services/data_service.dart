@@ -28,6 +28,10 @@ class DataService extends ChangeNotifier {
   ThemeMode _themeMode = ThemeMode.system;
   ThemeMode get themeMode => _themeMode;
 
+  // ✅ NEW: Call data cache to ensure consistency
+  Map<String, List<Map<String, dynamic>>> _callDataCache = {};
+  DateTime? _lastCallDataFetch;
+
   // Getters
   String get empSalespersonId => employeeRefId ?? '';
   String get userFullName => salesPersonName ?? '';
@@ -88,6 +92,9 @@ class DataService extends ChangeNotifier {
           debugPrint('WARNING: Login returned empty session values');
           return {'status': false, 'message': 'Invalid login response - missing session data'};
         }
+
+        // Clear cache on new login
+        _clearCallCache();
 
         // Store session data
         await _storeSessionData();
@@ -194,6 +201,7 @@ class DataService extends ChangeNotifier {
       await storage.delete(key: 'branchName');
       await storage.delete(key: 'salesPersonName');
       
+      _clearCallCache();
       notifyListeners();
     } catch (e) {
       debugPrint('Error clearing session: $e');
@@ -220,6 +228,7 @@ class DataService extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('theme_mode');
       
+      _clearCallCache();
       notifyListeners();
     } catch (e) {
       debugPrint('Error clearing all data: $e');
@@ -295,7 +304,7 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  // Convert API date format to ISO for Flutter widgets
+  // ✅ NEW: Convert API date format to ISO for Flutter widgets
   String _convertFollowupDate(String originalDate) {
     if (originalDate.isEmpty) {
       return DateTime.now().toIso8601String();
@@ -325,6 +334,42 @@ class DataService extends ChangeNotifier {
       debugPrint('Error converting date $originalDate: $e');
       return DateTime.now().toIso8601String();
     }
+  }
+
+  // ✅ NEW: Enhanced date parsing helper
+  DateTime? _parseCallDate(dynamic callDate) {
+    if (callDate == null || callDate.toString().isEmpty) return null;
+    
+    try {
+      final dateStr = callDate.toString().trim();
+      
+      // Handle DD-MMM-YY format (e.g., "30-OCT-25")
+      if (dateStr.contains('-') && dateStr.length <= 11) {
+        final parts = dateStr.split('-');
+        if (parts.length == 3) {
+          final day = int.parse(parts[0]);
+          final monthStr = parts[1].toUpperCase();
+          final year = int.parse(parts[2]);
+          
+          const monthMap = {
+            'JAN': 1, 'FEB': 2, 'MAR': 3, 'APR': 4, 'MAY': 5, 'JUN': 6,
+            'JUL': 7, 'AUG': 8, 'SEP': 9, 'OCT': 10, 'NOV': 11, 'DEC': 12
+          };
+          
+          final month = monthMap[monthStr] ?? 1;
+          final fullYear = year < 100 ? 2000 + year : year;
+          
+          return DateTime(fullYear, month, day);
+        }
+      }
+      
+      // Handle ISO format
+      return DateTime.parse(dateStr);
+    } catch (e) {
+      debugPrint('Error parsing call date: $callDate - $e');
+    }
+    
+    return null;
   }
 
   DateTime _parseOracleDate(String dateStr) {
@@ -359,13 +404,28 @@ class DataService extends ChangeNotifier {
            date1.day == date2.day;
   }
 
+  // ✅ FIXED: Enhanced HTTP error handler with Record_Status analysis
   Map<String, dynamic> _handleHttpError(http.Response response, String operation) {
     try {
       final responseData = jsonDecode(response.body);
       String message = responseData['message']?.toString() ?? 'Operation failed';
       
+      debugPrint('=== HTTP ERROR ANALYSIS ===');
+      debugPrint('Status Code: ${response.statusCode}');
+      debugPrint('Message: $message');
+      debugPrint('Response Data: $responseData');
+      
+      // ✅ Check if error is related to Record_Status
+      if (message.toLowerCase().contains('record_status') || 
+          message.toLowerCase().contains('status') ||
+          response.body.toLowerCase().contains('record_status')) {
+        debugPrint('🎯 ERROR RELATED TO RECORD_STATUS DETECTED');
+        debugPrint('   Full error context: ${response.body}');
+      }
+      debugPrint('========================');
+      
       if (message.contains('ORA-01400') || message.contains('cannot insert NULL')) {
-        return {'success': false, 'message': 'Session expired or invalid. Please login again.', 'type': 'session_error'};
+        return {'success': false, 'message': 'Session expired or required field missing. Please login again.', 'type': 'session_error'};
       } else if (message.contains('ORA-') || message.contains('ERROR in ORG')) {
         return {'success': false, 'message': 'Database error occurred. Please try again.', 'type': 'database_error'};
       }
@@ -375,6 +435,8 @@ class DataService extends ChangeNotifier {
           return {'success': false, 'message': 'Session expired. Please login again.', 'type': 'auth_error'};
         case 403:
           return {'success': false, 'message': 'Access denied.', 'type': 'auth_error'};
+        case 422:
+          return {'success': false, 'message': 'Validation error: $message', 'type': 'validation_error'};
         case 500:
           if (message.contains('ORA-') || message.contains('ERROR')) {
             return {'success': false, 'message': 'Database constraint error. Please check your session and try again.', 'type': 'database_error'};
@@ -384,47 +446,279 @@ class DataService extends ChangeNotifier {
           return {'success': false, 'message': message, 'type': 'http_error', 'status_code': response.statusCode};
       }
     } catch (e) {
-      debugPrint('Error parsing response: $e');
+      debugPrint('Error parsing error response: $e');
+      debugPrint('Raw response body: ${response.body}');
       return {'success': false, 'message': '$operation failed', 'type': 'parse_error'};
     }
   }
 
-  // ========== API METHODS ==========
+  // ✅ CRITICAL FIX: Helper method to get proper Sunday-start week beginning
+  DateTime _getSundayWeekStart(DateTime date) {
+    // Normalize the date to remove time component
+    final normalizedDate = DateTime(date.year, date.month, date.day);
+    
+    // Calculate days since Sunday (Sunday = 0, Monday = 1, ..., Saturday = 6)
+    final daysSinceSunday = normalizedDate.weekday % 7;
+    
+    // Subtract days to get to Sunday
+    return normalizedDate.subtract(Duration(days: daysSinceSunday));
+  }
 
-  // CALL LIST
-  Future<List<Map<String, dynamic>>> getCalls({String? fromDate, String? toDate}) async {
+  // ✅ CRITICAL FIX: Helper method to get Sunday-based weekday index (0=Sunday, 6=Saturday)
+  int _getSundayWeekdayIndex(DateTime date) {
+    // Flutter's weekday: Monday=1, Sunday=7
+    // We need: Sunday=0, Monday=1, ..., Saturday=6
+    return date.weekday % 7;
+  }
+
+  // ✅ NEW: Cache management methods
+  void _clearCallCache() {
+    _callDataCache.clear();
+    _lastCallDataFetch = null;
+    debugPrint('🗑️  Call data cache cleared');
+  }
+
+  bool _isCacheValid(String cacheKey, {Duration validity = const Duration(minutes: 5)}) {
+    if (!_callDataCache.containsKey(cacheKey) || _lastCallDataFetch == null) {
+      return false;
+    }
+    return DateTime.now().difference(_lastCallDataFetch!) < validity;
+  }
+
+  String _generateCacheKey(String? fromDate, String? toDate) {
+    return '${fromDate ?? 'null'}_${toDate ?? 'null'}';
+  }
+
+  // ========== ENHANCED API METHODS ==========
+
+  // ✅ COMPLETELY REWRITTEN: Unified call data fetching with caching and enhanced debugging
+  Future<List<Map<String, dynamic>>> getCalls({
+    String? fromDate, 
+    String? toDate, 
+    bool forceRefresh = false,
+    bool enableCache = true,
+  }) async {
     await loadSession();
     final String? url = dotenv.env['CALL_LIST_URL'];
     
     if (url == null || !hasValidSession) {
-      debugPrint('CALL_LIST_URL not found or invalid session');
+      debugPrint('❌ CALL_LIST_URL not found or invalid session');
       return [];
     }
 
     try {
       final String from = _formatDate(fromDate ?? '2022-01-01');
       final String to = _formatDate(toDate ?? '2026-12-31');
+      final String cacheKey = _generateCacheKey(from, to);
+
+      debugPrint('🔍 GETCALLS REQUEST DEBUG');
+      debugPrint('URL: $url');
+      debugPrint('Date Range: $from to $to');
+      debugPrint('Cache Key: $cacheKey');
+      debugPrint('Force Refresh: $forceRefresh');
+      debugPrint('Enable Cache: $enableCache');
+
+      // ✅ Check cache first (if enabled and not forcing refresh)
+      if (enableCache && !forceRefresh && _isCacheValid(cacheKey)) {
+        final cachedData = _callDataCache[cacheKey]!;
+        debugPrint('✅ Returning cached data: ${cachedData.length} calls');
+        return cachedData;
+      }
 
       final headers = await getHeaders(extraHeaders: {
         'from_date': from,
         'to_date': to,
       });
 
+      debugPrint('📤 Sending request with headers:');
+      headers.forEach((key, value) => debugPrint('   $key: $value'));
+
       final response = await http.get(
         Uri.parse(url),
         headers: headers,
       ).timeout(const Duration(seconds: 30));
 
+      debugPrint('📞 GETCALLS RESPONSE DEBUG');
+      debugPrint('Status Code: ${response.statusCode}');
+      debugPrint('Response Body Length: ${response.body.length}');
+
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        return List<Map<String, dynamic>>.from(data['message'] ?? []);
+        final calls = List<Map<String, dynamic>>.from(data['message'] ?? []);
+        
+        debugPrint('✅ Parsed ${calls.length} calls from API response');
+        
+        // ✅ Enhanced debugging: Log sample calls and their dates
+        if (calls.isNotEmpty) {
+          debugPrint('📋 Sample call data:');
+          for (int i = 0; i < calls.length && i < 5; i++) {
+            final call = calls[i];
+            final callDate = call['call_date'] ?? call['date'] ?? call['Date'] ?? 'No date';
+            final clientName = call['client_name'] ?? call['Client'] ?? call['client'] ?? 'No name';
+            debugPrint('   ${i + 1}. $clientName - Date: $callDate');
+          }
+          
+          // ✅ Date range validation
+          final parsedCalls = calls.where((call) {
+            final callDateStr = call['call_date']?.toString() ?? 
+                               call['date']?.toString() ?? 
+                               call['Date']?.toString();
+            
+            if (callDateStr == null) return false;
+            
+            final callDate = _parseCallDate(callDateStr);
+            if (callDate == null) return false;
+            
+            final fromDateTime = _parseCallDate(from);
+            final toDateTime = _parseCallDate(to);
+            
+            if (fromDateTime != null && toDateTime != null) {
+              return callDate.isAtSameMomentAs(fromDateTime) || 
+                     callDate.isAtSameMomentAs(toDateTime) ||
+                     (callDate.isAfter(fromDateTime) && callDate.isBefore(toDateTime.add(Duration(days: 1))));
+            }
+            
+            return true;
+          }).toList();
+          
+          debugPrint('✅ After date filtering: ${parsedCalls.length} calls match the range');
+          
+          // ✅ Cache the results if caching is enabled
+          if (enableCache) {
+            _callDataCache[cacheKey] = parsedCalls;
+            _lastCallDataFetch = DateTime.now();
+            debugPrint('💾 Cached ${parsedCalls.length} calls with key: $cacheKey');
+          }
+          
+          return parsedCalls;
+        }
+        
+        // Empty response handling
+        debugPrint('⚠️  API returned empty call list');
+        if (enableCache) {
+          _callDataCache[cacheKey] = [];
+          _lastCallDataFetch = DateTime.now();
+        }
+        
+        return [];
       } else {
-        debugPrint('getCalls failed: ${response.statusCode} - ${response.body}');
+        debugPrint('❌ getCalls failed: ${response.statusCode}');
+        debugPrint('Response Body: ${response.body}');
       }
     } catch (e) {
-      debugPrint('Error getCalls: $e');
+      debugPrint('❌ Error in getCalls: $e');
     }
     return [];
+  }
+
+  // ✅ CRITICAL FIX: Use week range for consistent results 
+  Future<List<Map<String, dynamic>>> getCallsForDate(DateTime date, {bool forceRefresh = false}) async {
+    try {
+      debugPrint('🎯 GETTING CALLS FOR SPECIFIC DATE');
+      debugPrint('Target Date: $date');
+
+      // ✅ CRITICAL FIX: Always use weekly range to ensure consistency
+      final weekStart = _getSundayWeekStart(date);
+      final weekEnd = weekStart.add(const Duration(days: 6));
+      
+      debugPrint('🔍 Using weekly range for consistency: $weekStart to $weekEnd');
+
+      // Get all calls in the week range  
+      final allCalls = await getCalls(
+        fromDate: weekStart.toIso8601String(),
+        toDate: weekEnd.toIso8601String(),
+        forceRefresh: forceRefresh,
+      );
+
+      debugPrint('📞 Weekly range query returned: ${allCalls.length} calls');
+
+      // Filter to exact date
+      final dateSpecificCalls = allCalls.where((call) {
+        final callDate = _parseCallDate(call['call_date'] ?? call['date'] ?? call['Date']);
+        if (callDate == null) return false;
+        return _isSameDay(callDate, date);
+      }).toList();
+
+      debugPrint('✅ After filtering to exact date: ${dateSpecificCalls.length} calls');
+
+      // Additional debugging for each matching call
+      for (int i = 0; i < dateSpecificCalls.length; i++) {
+        final call = dateSpecificCalls[i];
+        final clientName = call['client_name'] ?? call['Client'] ?? 'Unknown';
+        final callDate = call['call_date'] ?? call['date'] ?? call['Date'];
+        debugPrint('   Match ${i + 1}: $clientName on $callDate');
+      }
+
+      return dateSpecificCalls;
+    } catch (e) {
+      debugPrint('❌ Error in getCallsForDate: $e');
+      return [];
+    }
+  }
+
+  // ✅ NEW: Get call count for a specific date
+  Future<int> getCallCountForDate(DateTime date, {bool forceRefresh = false}) async {
+    try {
+      final calls = await getCallsForDate(date, forceRefresh: forceRefresh);
+      final count = calls.length;
+      
+      debugPrint('📊 Call count for ${date.toIso8601String().split('T')[0]}: $count calls');
+      
+      return count;
+    } catch (e) {
+      debugPrint('❌ Error in getCallCountForDate: $e');
+      return 0;
+    }
+  }
+
+  // ✅ NEW: Batch call count fetching for dashboard efficiency
+  Future<Map<DateTime, int>> getCallCountsForDateRange(
+    DateTime startDate, 
+    DateTime endDate, {
+    bool forceRefresh = false,
+  }) async {
+    try {
+      debugPrint('📊 BATCH CALL COUNTS REQUEST');
+      debugPrint('Date Range: $startDate to $endDate');
+
+      final calls = await getCalls(
+        fromDate: startDate.toIso8601String(),
+        toDate: endDate.toIso8601String(),
+        forceRefresh: forceRefresh,
+      );
+
+      debugPrint('📞 Total calls fetched for range: ${calls.length}');
+
+      Map<DateTime, int> dailyCounts = {};
+
+      for (var call in calls) {
+        try {
+          final callDateStr = call['call_date']?.toString() ?? 
+                             call['date']?.toString() ?? 
+                             call['Date']?.toString();
+          
+          if (callDateStr != null) {
+            final callDate = _parseCallDate(callDateStr);
+            if (callDate != null) {
+              final normalizedDate = DateTime(callDate.year, callDate.month, callDate.day);
+              dailyCounts[normalizedDate] = (dailyCounts[normalizedDate] ?? 0) + 1;
+            }
+          }
+        } catch (e) {
+          debugPrint('Error processing call date: $e');
+        }
+      }
+
+      debugPrint('📊 Daily counts generated for ${dailyCounts.length} days:');
+      dailyCounts.forEach((date, count) {
+        debugPrint('   ${date.toIso8601String().split('T')[0]}: $count calls');
+      });
+
+      return dailyCounts;
+    } catch (e) {
+      debugPrint('❌ Error in getCallCountsForDateRange: $e');
+      return {};
+    }
   }
 
   // CLIENT LIST
@@ -561,14 +855,22 @@ class DataService extends ChangeNotifier {
         body: jsonEncode(payload),
       ).timeout(const Duration(seconds: 30));
 
-      return response.statusCode == 200 || response.statusCode == 201;
+      final success = response.statusCode == 200 || response.statusCode == 201;
+      
+      if (success) {
+        // Clear cache to ensure fresh data on next fetch
+        _clearCallCache();
+        debugPrint('✅ Call added successfully, cache cleared');
+      }
+
+      return success;
     } catch (e) {
       debugPrint('Error addCall: $e');
       return false;
     }
   }
 
-  // CLIENT CREATE
+  // ✅ FIXED: CLIENT CREATE with protected Record_Status and enhanced debugging
   Future<Map<String, dynamic>> createClient(Map<String, dynamic> payload) async {
     await loadSession();
     final String? url = dotenv.env['CLIENT_CREATE_URL'];
@@ -582,13 +884,41 @@ class DataService extends ChangeNotifier {
     }
 
     try {
-      // Clean payload
+      // ✅ CRITICAL FIX: Protect Record_Status from being removed
+      final String recordStatus = payload['Record_Status']?.toString() ?? 'PENDING';
+      
+      debugPrint('=== CREATECLIENT DATASERVICE DEBUG ===');
+      debugPrint('Original payload Record_Status: ${payload["Record_Status"]}');
+      debugPrint('Protected recordStatus: $recordStatus');
+      debugPrint('Original payload keys: ${payload.keys.toList()}');
+      debugPrint('Original payload: $payload');
+
+      // ✅ SMART CLEANUP: Clean payload but PRESERVE Record_Status and other critical fields
+      final criticalFields = ['Record_Status', 'Client_Name', 'company_ref', 'user_id'];
+      
       payload.removeWhere((key, value) => 
         value == null || 
-        (value is String && value.trim().isEmpty)
+        (value is String && value.trim().isEmpty && !criticalFields.contains(key))
       );
 
+      // ✅ FORCE: Ensure Record_Status is in payload with correct value
+      payload['Record_Status'] = recordStatus;
+
+      debugPrint('After cleanup Record_Status: ${payload["Record_Status"]}');
+      debugPrint('After cleanup keys: ${payload.keys.toList()}');
+      debugPrint('Final payload: $payload');
+
       final headers = await getHeaders();
+
+      // ✅ ENHANCED DEBUG: Log complete request details
+      debugPrint('=== SENDING TO API ===');
+      debugPrint('URL: $url');
+      debugPrint('Method: POST');
+      debugPrint('Headers:');
+      headers.forEach((key, value) => debugPrint('   $key: $value'));
+      debugPrint('Body (JSON): ${jsonEncode(payload)}');
+      debugPrint('Record_Status in body: ${payload["Record_Status"]}');
+      debugPrint('Timestamp: ${DateTime.now().toIso8601String()}');
 
       final response = await http.post(
         Uri.parse(url),
@@ -596,12 +926,25 @@ class DataService extends ChangeNotifier {
         body: jsonEncode(payload),
       ).timeout(const Duration(seconds: 30));
 
+      debugPrint('=== API RESPONSE RECEIVED ===');
+      debugPrint('Status Code: ${response.statusCode}');
+      debugPrint('Response Headers:');
+      response.headers.forEach((key, value) => debugPrint('   $key: $value'));
+      debugPrint('Response Body Length: ${response.body.length}');
+      debugPrint('Response Body: ${response.body}');
+      debugPrint('Response Time: ${DateTime.now().toIso8601String()}');
+      debugPrint('=============================');
+
       if (response.body.isEmpty) {
         return {'success': false, 'message': 'Empty response from server'};
       }
 
+      // ✅ ENHANCED ERROR DETECTION
       if (response.body.contains('ORA-01400') || response.body.contains('cannot insert NULL')) {
-        return {'success': false, 'message': 'Session expired. Please logout and login again.'};
+        debugPrint('❌ DATABASE NULL CONSTRAINT ERROR DETECTED');
+        debugPrint('This suggests a required field is missing or null');
+        debugPrint('Check if Record_Status or other required fields are properly set');
+        return {'success': false, 'message': 'Session expired or required field missing. Please login again.', 'type': 'session_error'};
       }
 
       try {
@@ -611,9 +954,63 @@ class DataService extends ChangeNotifier {
           if (responseData is Map<String, dynamic>) {
             String message = responseData['message']?.toString() ?? '';
             
+            // ✅ CRITICAL DEBUG: Analyze what the API actually saved
+            debugPrint('=== ANALYZING API RESPONSE DATA ===');
+            debugPrint('Response type: ${responseData.runtimeType}');
+            debugPrint('Response message: $message');
+            debugPrint('Response contains data key: ${responseData.containsKey('data')}');
+            
+            if (responseData.containsKey('data')) {
+              final responseDataContent = responseData['data'];
+              debugPrint('Response data type: ${responseDataContent.runtimeType}');
+              debugPrint('Response data: $responseDataContent');
+              
+              if (responseDataContent is Map<String, dynamic>) {
+                debugPrint('Data keys: ${responseDataContent.keys.toList()}');
+                if (responseDataContent.containsKey('Record_Status')) {
+                  debugPrint('🎯 FOUND: API returned Record_Status: ${responseDataContent['Record_Status']}');
+                  debugPrint('🎯 SENT: We sent Record_Status: ${payload["Record_Status"]}');
+                  debugPrint('🎯 MATCH: ${responseDataContent['Record_Status'] == payload["Record_Status"] ? "✅ YES" : "❌ NO - VALUES DIFFER!"}');
+                } else {
+                  debugPrint('⚠️  Record_Status NOT found in response data');
+                  debugPrint('Available fields in response: ${responseDataContent.keys.toList()}');
+                }
+              }
+            } else {
+              debugPrint('⚠️  No data object in response');
+            }
+            
+            // ✅ Check for any Record_Status mention anywhere in the response
+            final responseString = response.body.toLowerCase();
+            if (responseString.contains('record_status') || responseString.contains('recordstatus')) {
+              debugPrint('🔍 FOUND Record_Status mention in response body');
+              // Extract context around Record_Status
+              final lines = response.body.split('\n');
+              for (var line in lines) {
+                if (line.toLowerCase().contains('record_status') || line.toLowerCase().contains('recordstatus')) {
+                  debugPrint('   Context: $line');
+                }
+              }
+            } else {
+              debugPrint('❓ No Record_Status mention found anywhere in response');
+            }
+            debugPrint('=================================');
+            
             if (message.toLowerCase().contains('created successfully') ||
                 message.toLowerCase().contains('client created') ||
                 message.toLowerCase().contains('success')) {
+              
+              // ✅ SUCCESS: But log the discrepancy if found
+              if (responseData.containsKey('data') && 
+                  responseData['data'] is Map<String, dynamic> &&
+                  responseData['data']['Record_Status'] != null &&
+                  responseData['data']['Record_Status'] != payload['Record_Status']) {
+                debugPrint('🚨 ALERT: Record_Status was changed by the server!');
+                debugPrint('   Sent: ${payload['Record_Status']}');
+                debugPrint('   Received: ${responseData['data']['Record_Status']}');
+                debugPrint('   This indicates the backend is overriding the value');
+              }
+              
               return {'success': true, 'message': message, 'data': responseData};
             } 
             else if (message.toLowerCase().contains('already available') ||
@@ -622,22 +1019,35 @@ class DataService extends ChangeNotifier {
               return {'success': false, 'message': message, 'type': 'duplicate'};
             }
             else {
+              debugPrint('⚠️  Unrecognized success pattern in message: $message');
               return {'success': false, 'message': message.isNotEmpty ? message : 'Unknown response from server'};
             }
+          } else {
+            debugPrint('⚠️  Response data is not a Map: ${responseData.runtimeType}');
+            debugPrint('   Response data: $responseData');
           }
           return {'success': true, 'message': 'Client created successfully'};
         } else {
+          debugPrint('❌ HTTP ERROR: Status ${response.statusCode}');
           return _handleHttpError(response, 'Create client');
         }
       } catch (jsonError) {
+        debugPrint('❌ JSON PARSE ERROR: $jsonError');
+        debugPrint('   Raw response body: ${response.body}');
+        
         if (response.body.contains('ORA-') || response.body.contains('ERROR')) {
           return {'success': false, 'message': 'Database error: Please logout and login again.'};
         }
         return {'success': false, 'message': 'Invalid server response format.'};
       }
     } on http.ClientException catch (e) {
+      debugPrint('❌ CLIENT EXCEPTION: $e');
       return {'success': false, 'message': 'Network connection error. Please check your internet connection.'};
     } catch (e) {
+      debugPrint('❌ GENERAL EXCEPTION: $e');
+      debugPrint('   Exception type: ${e.runtimeType}');
+      debugPrint('   Stack trace: ${StackTrace.current}');
+      
       String errorMsg = e.toString().toLowerCase();
       if (errorMsg.contains('timeout')) {
         return {'success': false, 'message': 'Request timeout. Please check your connection and try again.'};
@@ -665,10 +1075,10 @@ class DataService extends ChangeNotifier {
     return hasValidSession;
   }
 
-  // ========== DASHBOARD & ANALYTICS METHODS ==========
+  // ========== ENHANCED DASHBOARD & ANALYTICS METHODS ==========
 
-  // GET CALL DATA FOR DASHBOARD
-  Future<List<Map<String, dynamic>>> getCallData() async {
+  // ✅ REWRITTEN: Get call data using the new unified call fetching
+  Future<List<Map<String, dynamic>>> getCallData({bool forceRefresh = false}) async {
     await loadSession();
     
     if (!hasValidSession) {
@@ -677,15 +1087,19 @@ class DataService extends ChangeNotifier {
 
     try {
       final now = DateTime.now();
-      final weekStart = now.subtract(Duration(days: now.weekday - 1));
-      return await getWeeklyCallData(weekStart);
+      final weekStart = _getSundayWeekStart(now);
+      return await getWeeklyCallData(weekStart, forceRefresh: forceRefresh);
     } catch (e) {
       debugPrint('Error getCallData: $e');
       return _generateMockCallData();
     }
   }
 
-  Future<List<Map<String, dynamic>>> getWeeklyCallData(DateTime weekStart) async {
+  // ✅ COMPLETELY REWRITTEN: Uses new unified call fetching with batch optimization
+  Future<List<Map<String, dynamic>>> getWeeklyCallData(
+    DateTime weekStart, {
+    bool forceRefresh = false,
+  }) async {
     try {
       await loadSession();
       
@@ -693,63 +1107,67 @@ class DataService extends ChangeNotifier {
         return _generateMockWeeklyData(weekStart);
       }
 
-      final weekEnd = weekStart.add(const Duration(days: 6));
+      final normalizedWeekStart = _getSundayWeekStart(weekStart);
+      final weekEnd = normalizedWeekStart.add(const Duration(days: 6));
       
-      final calls = await getCalls(
-        fromDate: weekStart.toIso8601String(),
-        toDate: weekEnd.toIso8601String(),
+      debugPrint('🗓️  WEEKLY CALL DATA REQUEST');
+      debugPrint('Week Start (Sunday): $normalizedWeekStart');
+      debugPrint('Week End (Saturday): $weekEnd');
+      debugPrint('Force Refresh: $forceRefresh');
+
+      // ✅ Use batch fetching for better performance
+      final dailyCounts = await getCallCountsForDateRange(
+        normalizedWeekStart,
+        weekEnd,
+        forceRefresh: forceRefresh,
       );
 
-      Map<int, int> dailyCounts = {0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0};
-      
-      for (var call in calls) {
-        try {
-          String? callDateStr = call['date']?.toString() ?? 
-                               call['call_date']?.toString() ?? 
-                               call['Date']?.toString();
-          
-          if (callDateStr != null && callDateStr.isNotEmpty) {
-            DateTime callDate;
-            
-            if (callDateStr.contains('-') && callDateStr.length <= 11) {
-              callDate = _parseOracleDate(callDateStr);
-            } else {
-              callDate = DateTime.parse(callDateStr);
-            }
-            
-            int weekday = callDate.weekday - 1;
-            if (weekday >= 0 && weekday <= 6) {
-              dailyCounts[weekday] = (dailyCounts[weekday] ?? 0) + 1;
-            }
-          }
-        } catch (e) {
-          debugPrint('Error parsing call date: $e');
-        }
-      }
+      debugPrint('📊 Batch call counts result: ${dailyCounts.length} days with data');
 
+      final now = DateTime.now();
+      final normalizedNow = DateTime(now.year, now.month, now.day);
+
+      // ✅ Generate weekly data with proper Sunday-to-Saturday order
       final weeklyData = List.generate(7, (index) {
-        final date = weekStart.add(Duration(days: index));
-        final now = DateTime.now();
-        final isToday = date.day == now.day && date.month == now.month && date.year == now.year;
-        final dayOfWeek = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][index];
+        final date = normalizedWeekStart.add(Duration(days: index));
+        final normalizedDate = DateTime(date.year, date.month, date.day);
+        final isToday = normalizedDate.isAtSameMomentAs(normalizedNow);
+        final dayOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][index];
+        final callCount = dailyCounts[normalizedDate] ?? 0;
+        
+        debugPrint('Index $index: $dayOfWeek ($normalizedDate) = $callCount calls, isToday: $isToday');
         
         return {
           'date': date.toIso8601String(),
           'day': dayOfWeek,
-          'calls': dailyCounts[index] ?? 0,
+          'calls': callCount,
           'isToday': isToday,
-          'isPastOrToday': date.isBefore(now.add(Duration(days: 1))),
+          'isPastOrToday': normalizedDate.isBefore(normalizedNow.add(Duration(days: 1))),
+          'normalizedDate': normalizedDate,
         };
       });
 
+      debugPrint('✅ WEEKLY DATA GENERATED');
+      int totalCalls = 0;
+      for (var day in weeklyData) {
+        final calls = day['calls'] as int;
+        totalCalls += calls;
+        debugPrint('${day['day']}: $calls calls (${day['date']?.toString().split('T')[0]})');
+      }
+      debugPrint('Total weekly calls: $totalCalls');
+
       return weeklyData;
     } catch (e) {
-      debugPrint('Error getWeeklyCallData: $e');
+      debugPrint('❌ Error in getWeeklyCallData: $e');
       return _generateMockWeeklyData(weekStart);
     }
   }
 
-  Future<Map<DateTime, int>> getDailyCallData(DateTime month) async {
+  // ✅ REWRITTEN: Uses batch fetching for better performance
+  Future<Map<DateTime, int>> getDailyCallData(
+    DateTime month, {
+    bool forceRefresh = false,
+  }) async {
     await loadSession();
     
     if (!hasValidSession) {
@@ -760,48 +1178,79 @@ class DataService extends ChangeNotifier {
       final monthStart = DateTime(month.year, month.month, 1);
       final monthEnd = DateTime(month.year, month.month + 1, 0);
       
-      final calls = await getCalls(
-        fromDate: monthStart.toIso8601String(),
-        toDate: monthEnd.toIso8601String(),
+      debugPrint('📅 MONTHLY CALL DATA REQUEST');
+      debugPrint('Month: ${month.year}-${month.month.toString().padLeft(2, '0')}');
+      debugPrint('Range: $monthStart to $monthEnd');
+      debugPrint('Force Refresh: $forceRefresh');
+      
+      // ✅ Use batch fetching
+      final dailyCounts = await getCallCountsForDateRange(
+        monthStart,
+        monthEnd,
+        forceRefresh: forceRefresh,
       );
 
-      Map<DateTime, int> dailyCallCounts = {};
+      debugPrint('📊 Monthly data: ${dailyCounts.length} days with calls');
       
-      for (var call in calls) {
-        try {
-          String? callDateStr = call['date']?.toString() ?? 
-                               call['call_date']?.toString() ?? 
-                               call['Date']?.toString();
-          
-          if (callDateStr != null && callDateStr.isNotEmpty) {
-            DateTime callDate;
-            
-            if (callDateStr.contains('-') && callDateStr.length <= 11) {
-              callDate = _parseOracleDate(callDateStr);
-            } else {
-              callDate = DateTime.parse(callDateStr);
-            }
-            
-            final normalizedDate = DateTime(callDate.year, callDate.month, callDate.day);
-            
-            if (normalizedDate.month == month.month && normalizedDate.year == month.year) {
-              dailyCallCounts[normalizedDate] = (dailyCallCounts[normalizedDate] ?? 0) + 1;
-            }
-          }
-        } catch (e) {
-          debugPrint('Error parsing call date for daily data: $e');
+      // Filter to ensure only the target month
+      final filteredCounts = <DateTime, int>{};
+      dailyCounts.forEach((date, count) {
+        if (date.year == month.year && date.month == month.month) {
+          filteredCounts[date] = count;
+          debugPrint('${date.day}/${date.month}/${date.year}: $count calls');
         }
-      }
+      });
 
-      return dailyCallCounts;
+      debugPrint('✅ Filtered monthly data: ${filteredCounts.length} days');
+      
+      return filteredCounts;
     } catch (e) {
-      debugPrint('Error getDailyCallData: $e');
+      debugPrint('❌ Error in getDailyCallData: $e');
       return _generateMockDailyCallData(month);
     }
   }
 
+  // ✅ CRITICAL FIX: Get call details using same method as chart data
+  Future<List<Map<String, dynamic>>> getCallDetailsForDate(
+    DateTime date, {
+    bool forceRefresh = false,
+  }) async {
+    try {
+      debugPrint('🎯 GET CALL DETAILS FOR DATE');
+      debugPrint('Target Date: $date');
+      debugPrint('Force Refresh: $forceRefresh');
+
+      // ✅ CRITICAL FIX: Use same method as chart data for consistency
+      final calls = await getCallsForDate(date, forceRefresh: forceRefresh);
+      
+      debugPrint('✅ Retrieved ${calls.length} call details for ${date.toIso8601String().split('T')[0]}');
+      
+      // Enhanced call details with additional processing
+      final detailedCalls = calls.map((call) {
+        return {
+          ...call,
+          'parsedDate': _parseCallDate(call['call_date'] ?? call['date'] ?? call['Date']),
+          'displayDate': formatDateForDisplay(call['call_date']?.toString() ?? call['date']?.toString()),
+          'clientName': call['client_name'] ?? call['Client'] ?? call['client'] ?? 'Unknown',
+        };
+      }).toList();
+
+      // Sort by time if available
+      detailedCalls.sort((a, b) {
+        final timeA = a['call_time']?.toString() ?? a['time']?.toString() ?? '00:00';
+        final timeB = b['call_time']?.toString() ?? b['time']?.toString() ?? '00:00';
+        return timeA.compareTo(timeB);
+      });
+
+      return detailedCalls;
+    } catch (e) {
+      debugPrint('❌ Error in getCallDetailsForDate: $e');
+      return [];
+    }
+  }
+
   // ✅ FOLLOW-UP DATA FOR DASHBOARD - Updated for your API structure
-  Future<List<Map<String, dynamic>>> getFollowupData() async {
+  Future<List<Map<String, dynamic>>> getFollowupData({bool forceRefresh = false}) async {
     await loadSession();
     
     if (!hasValidSession) {
@@ -815,10 +1264,15 @@ class DataService extends ChangeNotifier {
       final threeMonthsAgo = DateTime(currentMonth.year, currentMonth.month - 3, 1);
       final threeMonthsAhead = DateTime(currentMonth.year, currentMonth.month + 4, 0);
       
+      debugPrint('📋 FOLLOWUP DATA REQUEST');
+      debugPrint('Range: $threeMonthsAgo to $threeMonthsAhead');
+      
       final followups = await getFollowups(
         fromDate: threeMonthsAgo.toIso8601String(),
         toDate: threeMonthsAhead.toIso8601String(),
       );
+
+      debugPrint('📋 Raw followups fetched: ${followups.length}');
 
       // Transform based on your actual API response structure
       final transformedFollowups = followups.map((followup) {
@@ -842,25 +1296,26 @@ class DataService extends ChangeNotifier {
         };
       }).toList();
 
-      debugPrint('=== FOLLOW-UP DATA RESULT ===');
-      debugPrint('Total follow-ups: ${transformedFollowups.length}');
-      for (var followup in transformedFollowups) {
+      debugPrint('✅ Transformed followups: ${transformedFollowups.length}');
+      for (var followup in transformedFollowups.take(3)) {
         debugPrint('${followup['clientName']} - ${followup['originalDate']}');
       }
 
       return transformedFollowups;
     } catch (e) {
-      debugPrint('Error getFollowupData: $e');
+      debugPrint('❌ Error getFollowupData: $e');
       return [];
     }
   }
 
-  Future<List<Map<String, dynamic>>> getTodayFollowups() async {
+  Future<List<Map<String, dynamic>>> getTodayFollowups({bool forceRefresh = false}) async {
     try {
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
       
-      final allFollowups = await getFollowupData();
+      debugPrint('📅 Getting today\'s followups for: $today');
+      
+      final allFollowups = await getFollowupData(forceRefresh: forceRefresh);
       
       final todayFollowups = allFollowups.where((followup) {
         try {
@@ -872,6 +1327,8 @@ class DataService extends ChangeNotifier {
         }
       }).toList();
 
+      debugPrint('✅ Today\'s followups: ${todayFollowups.length}');
+
       todayFollowups.sort((a, b) {
         final timeA = a['time']?.toString() ?? '00:00';
         final timeB = b['time']?.toString() ?? '00:00';
@@ -880,17 +1337,19 @@ class DataService extends ChangeNotifier {
 
       return todayFollowups;
     } catch (e) {
-      debugPrint('Error getTodayFollowups: $e');
+      debugPrint('❌ Error getTodayFollowups: $e');
       return [];
     }
   }
 
-  Future<List<Map<String, dynamic>>> getOverdueFollowups() async {
+  Future<List<Map<String, dynamic>>> getOverdueFollowups({bool forceRefresh = false}) async {
     try {
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
       
-      final allFollowups = await getFollowupData();
+      debugPrint('⚠️  Getting overdue followups before: $today');
+      
+      final allFollowups = await getFollowupData(forceRefresh: forceRefresh);
       
       final overdueFollowups = allFollowups.where((followup) {
         try {
@@ -902,6 +1361,8 @@ class DataService extends ChangeNotifier {
           return false;
         }
       }).toList();
+
+      debugPrint('⚠️  Overdue followups: ${overdueFollowups.length}');
 
       overdueFollowups.sort((a, b) {
         try {
@@ -915,18 +1376,23 @@ class DataService extends ChangeNotifier {
 
       return overdueFollowups;
     } catch (e) {
-      debugPrint('Error getOverdueFollowups: $e');
+      debugPrint('❌ Error getOverdueFollowups: $e');
       return [];
     }
   }
 
-  Future<List<Map<String, dynamic>>> getUpcomingFollowups({int days = 7}) async {
+  Future<List<Map<String, dynamic>>> getUpcomingFollowups({
+    int days = 7,
+    bool forceRefresh = false,
+  }) async {
     try {
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
       final futureDate = today.add(Duration(days: days));
       
-      final allFollowups = await getFollowupData();
+      debugPrint('📅 Getting upcoming followups: $today to $futureDate');
+      
+      final allFollowups = await getFollowupData(forceRefresh: forceRefresh);
       
       final upcomingFollowups = allFollowups.where((followup) {
         try {
@@ -937,6 +1403,8 @@ class DataService extends ChangeNotifier {
           return false;
         }
       }).toList();
+
+      debugPrint('📅 Upcoming followups: ${upcomingFollowups.length}');
 
       upcomingFollowups.sort((a, b) {
         try {
@@ -950,32 +1418,40 @@ class DataService extends ChangeNotifier {
 
       return upcomingFollowups;
     } catch (e) {
-      debugPrint('Error getUpcomingFollowups: $e');
+      debugPrint('❌ Error getUpcomingFollowups: $e');
       return [];
     }
   }
 
-  Future<Map<String, dynamic>> getFollowupStats() async {
+  Future<Map<String, dynamic>> getFollowupStats({bool forceRefresh = false}) async {
     try {
+      debugPrint('📊 Getting followup statistics...');
+      
       final results = await Future.wait([
-        getTodayFollowups(),
-        getOverdueFollowups(), 
-        getUpcomingFollowups(),
+        getTodayFollowups(forceRefresh: forceRefresh),
+        getOverdueFollowups(forceRefresh: forceRefresh), 
+        getUpcomingFollowups(forceRefresh: forceRefresh),
       ]);
 
+      final todayItems = results[0];
+      final overdueItems = results[1];
+      final upcomingItems = results[2];
+
       final stats = {
-        'today': results[0].length,
-        'overdue': results[1].length,
-        'upcoming': results[2].length,
-        'total': results[0].length + results[1].length + results[2].length,
-        'todayItems': results[0].take(3).toList(),
-        'overdueItems': results[1].take(3).toList(),
-        'upcomingItems': results[2].take(3).toList(),
+        'today': todayItems.length,
+        'overdue': overdueItems.length,
+        'upcoming': upcomingItems.length,
+        'total': todayItems.length + overdueItems.length + upcomingItems.length,
+        'todayItems': todayItems.take(3).toList(),
+        'overdueItems': overdueItems.take(3).toList(),
+        'upcomingItems': upcomingItems.take(3).toList(),
       };
+
+      debugPrint('📊 Followup stats: Today=${stats['today']}, Overdue=${stats['overdue']}, Upcoming=${stats['upcoming']}');
 
       return stats;
     } catch (e) {
-      debugPrint('Error getFollowupStats: $e');
+      debugPrint('❌ Error getFollowupStats: $e');
       return {
         'today': 0,
         'overdue': 0,
@@ -988,41 +1464,58 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  Future<Map<String, dynamic>> getCallAnalytics() async {
+  Future<Map<String, dynamic>> getCallAnalytics({bool forceRefresh = false}) async {
     try {
-      final callData = await getCallData();
+      debugPrint('📈 Getting call analytics...');
+      
+      final callData = await getCallData(forceRefresh: forceRefresh);
       
       int totalCalls = 0;
       int todayCalls = 0;
+      String bestDay = 'N/A';
+      int maxCalls = 0;
+      
       for (var day in callData) {
         final calls = day['calls'] as int? ?? 0;
         totalCalls += calls;
+        
         if ((day['isToday'] as bool? ?? false) == true) {
           todayCalls = calls;
         }
+        
+        if (calls > maxCalls) {
+          maxCalls = calls;
+          bestDay = day['day'] as String? ?? 'N/A';
+        }
       }
       
-      double averageCalls = totalCalls > 0 ? totalCalls / 7 : 0.0;
+      double averageCalls = totalCalls > 0 ? totalCalls / 7.0 : 0.0;
       
       final analytics = {
         'totalWeekly': totalCalls,
         'todayCalls': todayCalls,
         'averageDaily': averageCalls,
         'weeklyData': callData,
-        'bestDay': _getBestCallDay(callData),
+        'bestDay': bestDay,
+        'maxDailyCalls': maxCalls,
         'performance': _getCallPerformance(todayCalls, averageCalls),
+        'trend': _getCallTrend(callData),
       };
+
+      debugPrint('📈 Call analytics: Total=$totalCalls, Today=$todayCalls, Avg=${averageCalls.toStringAsFixed(1)}, Best=$bestDay');
 
       return analytics;
     } catch (e) {
-      debugPrint('Error getCallAnalytics: $e');
+      debugPrint('❌ Error getCallAnalytics: $e');
       return {
         'totalWeekly': 0,
         'todayCalls': 0,
         'averageDaily': 0.0,
         'weeklyData': [],
         'bestDay': 'N/A',
+        'maxDailyCalls': 0,
         'performance': 'Unknown',
+        'trend': 'Unknown',
       };
     }
   }
@@ -1049,20 +1542,54 @@ class DataService extends ChangeNotifier {
     try {
       double ratio = todayCalls / averageCalls;
       
-      if (ratio >= 1.2) return 'Excellent';
+      if (ratio >= 1.5) return 'Excellent';
+      if (ratio >= 1.2) return 'Very Good';
       if (ratio >= 1.0) return 'Good';
       if (ratio >= 0.8) return 'Average';
-      return 'Below Average';
+      if (ratio >= 0.5) return 'Below Average';
+      return 'Poor';
     } catch (e) {
       return 'Unknown';
     }
   }
 
-  Future<Map<String, dynamic>> getDashboardSummary() async {
+  // ✅ FIXED: Get call trend analysis
+  String _getCallTrend(List<Map<String, dynamic>> callData) {
+    if (callData.length < 4) return 'Unknown';
+    
     try {
+      // Filter to only past or today data
+      final pastDays = callData.where((day) => day['isPastOrToday'] == true).toList();
+      if (pastDays.length < 4) return 'Unknown';
+      
+      // Compare first half vs second half of the week
+      final midPoint = pastDays.length ~/ 2;
+      final firstHalf = pastDays.sublist(0, midPoint);
+      final secondHalf = pastDays.sublist(midPoint);
+      
+      final firstHalfSum = firstHalf.fold<int>(0, (sum, day) => sum + (day['calls'] as int));
+      final secondHalfSum = secondHalf.fold<int>(0, (sum, day) => sum + (day['calls'] as int));
+      
+      // Calculate average per day for comparison
+      final firstHalfAvg = firstHalf.isNotEmpty ? firstHalfSum / firstHalf.length : 0.0;
+      final secondHalfAvg = secondHalf.isNotEmpty ? secondHalfSum / secondHalf.length : 0.0;
+      
+      if (secondHalfAvg > firstHalfAvg * 1.1) return 'Increasing';
+      if (secondHalfAvg < firstHalfAvg * 0.9) return 'Decreasing';
+      return 'Stable';
+    } catch (e) {
+      debugPrint('Error calculating call trend: $e');
+      return 'Unknown';
+    }
+  }
+
+  Future<Map<String, dynamic>> getDashboardSummary({bool forceRefresh = false}) async {
+    try {
+      debugPrint('📊 Getting complete dashboard summary...');
+      
       final results = await Future.wait([
-        getFollowupStats(),
-        getCallAnalytics(),
+        getFollowupStats(forceRefresh: forceRefresh),
+        getCallAnalytics(forceRefresh: forceRefresh),
       ]);
 
       final followupStats = results[0] as Map<String, dynamic>;
@@ -1088,12 +1615,16 @@ class DataService extends ChangeNotifier {
           'hasUrgentFollowups': hasUrgent,
           'callPerformance': performance,
           'totalActiveTasks': totalCount,
+          'isOnline': true,
+          'sessionValid': hasValidSession,
         }
       };
 
+      debugPrint('✅ Dashboard summary generated successfully');
+
       return summary;
     } catch (e) {
-      debugPrint('Error getDashboardSummary: $e');
+      debugPrint('❌ Error getDashboardSummary: $e');
       return {
         'followups': {'today': 0, 'overdue': 0, 'upcoming': 0, 'total': 0},
         'calls': {'totalWeekly': 0, 'todayCalls': 0, 'averageDaily': 0.0},
@@ -1108,43 +1639,147 @@ class DataService extends ChangeNotifier {
           'hasUrgentFollowups': false,
           'callPerformance': 'Unknown',
           'totalActiveTasks': 0,
+          'isOnline': false,
+          'sessionValid': hasValidSession,
         }
       };
     }
   }
 
-  // ========== REFRESH METHODS ==========
+  // ========== ENHANCED REFRESH METHODS ==========
 
-  Future<void> refreshFollowupData() async {
+  Future<void> refreshFollowupData({bool force = true}) async {
     try {
-      await getFollowupData();
+      debugPrint('🔄 Refreshing follow-up data...');
+      await getFollowupData(forceRefresh: force);
       notifyListeners();
-      debugPrint('Follow-up data refreshed');
+      debugPrint('✅ Follow-up data refreshed');
     } catch (e) {
-      debugPrint('Error refreshing follow-up data: $e');
+      debugPrint('❌ Error refreshing follow-up data: $e');
     }
   }
 
-  Future<void> refreshCallData() async {
+  Future<void> refreshCallData({bool force = true}) async {
     try {
-      await getCallData();
+      debugPrint('🔄 Refreshing call data...');
+      if (force) _clearCallCache();
+      await getCallData(forceRefresh: force);
       notifyListeners();
-      debugPrint('Call data refreshed');
+      debugPrint('✅ Call data refreshed');
     } catch (e) {
-      debugPrint('Error refreshing call data: $e');
+      debugPrint('❌ Error refreshing call data: $e');
     }
   }
 
-  Future<void> refreshDashboard() async {
+  Future<void> refreshDashboard({bool force = true}) async {
     try {
+      debugPrint('🔄 Refreshing complete dashboard...');
+      
+      if (force) _clearCallCache();
+      
       await Future.wait([
-        refreshFollowupData(),
-        refreshCallData(),
+        refreshFollowupData(force: force),
+        refreshCallData(force: force),
       ]);
-      debugPrint('Dashboard refreshed successfully');
+      
+      debugPrint('✅ Dashboard refreshed successfully');
       notifyListeners();
     } catch (e) {
-      debugPrint('Error refreshing dashboard: $e');
+      debugPrint('❌ Error refreshing dashboard: $e');
+    }
+  }
+
+  // ✅ NEW: Batch operations for efficiency
+  Future<Map<String, List<Map<String, dynamic>>>> batchFetchDashboardData({
+    bool forceRefresh = false,
+    DateTime? specificWeek,
+    DateTime? specificMonth,
+  }) async {
+    try {
+      debugPrint('🚀 Starting batch dashboard data fetch...');
+      final stopwatch = Stopwatch()..start();
+      
+      final results = <String, List<Map<String, dynamic>>>{};
+      
+      // Parallel fetch of all dashboard data
+      final futures = <String, Future<List<Map<String, dynamic>>>>{
+        'weeklyCallData': getWeeklyCallData(
+          specificWeek ?? DateTime.now(),
+          forceRefresh: forceRefresh,
+        ),
+        'followupData': getFollowupData(forceRefresh: forceRefresh),
+        'todayFollowups': getTodayFollowups(forceRefresh: forceRefresh),
+        'overdueFollowups': getOverdueFollowups(forceRefresh: forceRefresh),
+        'upcomingFollowups': getUpcomingFollowups(forceRefresh: forceRefresh),
+      };
+      
+      // Add monthly data if specific month is requested
+      if (specificMonth != null) {
+        final monthlyData = await getDailyCallData(specificMonth, forceRefresh: forceRefresh);
+        results['monthlyCallData'] = monthlyData.entries.map((entry) => {
+          'date': entry.key.toIso8601String(),
+          'calls': entry.value,
+        }).toList();
+      }
+      
+      // Wait for all futures to complete
+      final batchResults = await Future.wait(futures.values);
+      final keys = futures.keys.toList();
+      
+      for (int i = 0; i < keys.length; i++) {
+        results[keys[i]] = batchResults[i];
+      }
+      
+      stopwatch.stop();
+      
+      debugPrint('✅ Batch fetch completed in ${stopwatch.elapsedMilliseconds}ms');
+      debugPrint('   Weekly calls: ${results['weeklyCallData']?.length ?? 0}');
+      debugPrint('   Follow-ups: ${results['followupData']?.length ?? 0}');
+      debugPrint('   Today: ${results['todayFollowups']?.length ?? 0}');
+      debugPrint('   Overdue: ${results['overdueFollowups']?.length ?? 0}');
+      debugPrint('   Upcoming: ${results['upcomingFollowups']?.length ?? 0}');
+      
+      return results;
+      
+    } catch (e) {
+      debugPrint('❌ Error in batch dashboard data fetch: $e');
+      return {};
+    }
+  }
+
+  // ✅ NEW: Smart refresh strategy
+  Future<void> smartRefresh({
+    bool forceAll = false,
+    List<String>? specificSections,
+  }) async {
+    try {
+      debugPrint('🧠 Starting smart refresh...');
+      
+      if (forceAll || specificSections == null) {
+        await refreshDashboard(force: true);
+        return;
+      }
+      
+      // Selective refresh based on sections
+      final refreshTasks = <Future<void>>[];
+      
+      if (specificSections.contains('calls')) {
+        refreshTasks.add(refreshCallData(force: true));
+      }
+      
+      if (specificSections.contains('followups')) {
+        refreshTasks.add(refreshFollowupData(force: true));
+      }
+      
+      if (refreshTasks.isNotEmpty) {
+        await Future.wait(refreshTasks);
+        notifyListeners();
+      }
+      
+      debugPrint('✅ Smart refresh completed for sections: ${specificSections.join(", ")}');
+      
+    } catch (e) {
+      debugPrint('❌ Error in smart refresh: $e');
     }
   }
 
@@ -1223,7 +1858,6 @@ class DataService extends ChangeNotifier {
       return false;
     }
   }
-
   String getUrgencyLevel(String? dateString, String? priority) {
     if (dateString == null || dateString.isEmpty) return 'unknown';
     
@@ -1246,18 +1880,20 @@ class DataService extends ChangeNotifier {
 
   List<Map<String, dynamic>> _generateMockCallData() {
     final now = DateTime.now();
-    final weekStart = now.subtract(Duration(days: now.weekday - 1));
+    final weekStart = _getSundayWeekStart(now);
     
     return List.generate(7, (index) {
       final date = weekStart.add(Duration(days: index));
-      final isToday = date.day == now.day && date.month == now.month && date.year == now.year;
-      final dayOfWeek = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][index];
+      final normalizedNow = DateTime(now.year, now.month, now.day);
+      final normalizedDate = DateTime(date.year, date.month, date.day);
+      final isToday = normalizedDate.isAtSameMomentAs(normalizedNow);
+      final dayOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][index];
       
       int callCount;
-      if (index < 5) { // Weekdays
-        callCount = isToday ? 12 : (8 + (index * 2) + (now.millisecond % 5));
-      } else { // Weekends
+      if (index == 0 || index == 6) { // Sunday and Saturday
         callCount = isToday ? 3 : (2 + (now.millisecond % 3));
+      } else { // Weekdays
+        callCount = isToday ? 12 : (8 + (index * 2) + (now.millisecond % 5));
       }
       
       return {
@@ -1271,20 +1907,21 @@ class DataService extends ChangeNotifier {
 
   List<Map<String, dynamic>> _generateMockWeeklyData(DateTime weekStart) {
     final now = DateTime.now();
+    final normalizedWeekStart = _getSundayWeekStart(weekStart);
+    final normalizedNow = DateTime(now.year, now.month, now.day);
     
     return List.generate(7, (index) {
-      final date = weekStart.add(Duration(days: index));
-      final isToday = date.day == now.day && 
-                      date.month == now.month && 
-                      date.year == now.year;
-      final dayOfWeek = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][index];
+      final date = normalizedWeekStart.add(Duration(days: index));
+      final normalizedDate = DateTime(date.year, date.month, date.day);
+      final isToday = normalizedDate.isAtSameMomentAs(normalizedNow);
+      final dayOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][index];
       
       int callCount = 0;
-      if (date.isBefore(now) || isToday) {
-        if (index < 5) { // Weekdays
-          callCount = isToday ? 12 : (8 + (index * 2) + (date.day % 5));
-        } else { // Weekends
+      if (normalizedDate.isBefore(normalizedNow.add(Duration(days: 1)))) {
+        if (index == 0 || index == 6) { // Sunday and Saturday
           callCount = isToday ? 3 : (1 + (date.day % 3));
+        } else { // Weekdays
+          callCount = isToday ? 12 : (8 + (index * 2) + (date.day % 5));
         }
       }
       
@@ -1293,34 +1930,33 @@ class DataService extends ChangeNotifier {
         'day': dayOfWeek,
         'calls': callCount,
         'isToday': isToday,
-        'isPastOrToday': date.isBefore(now.add(Duration(days: 1))),
+        'isPastOrToday': normalizedDate.isBefore(normalizedNow.add(Duration(days: 1))),
       };
     });
   }
 
   Map<DateTime, int> _generateMockDailyCallData(DateTime month) {
     final Map<DateTime, int> data = {};
-    final monthStart = DateTime(month.year, month.month, 1);
-    final monthEnd = DateTime(month.year, month.month + 1, 0);
     final now = DateTime.now();
+    final normalizedNow = DateTime(now.year, now.month, now.day);
     
-    for (int day = 1; day <= monthEnd.day; day++) {
+    for (int day = 1; day <= DateTime(month.year, month.month + 1, 0).day; day++) {
       final date = DateTime(month.year, month.month, day);
+      final normalizedDate = DateTime(date.year, date.month, date.day);
       
-      if (date.isBefore(now) || _isSameDay(date, now)) {
+      if (normalizedDate.isBefore(normalizedNow.add(Duration(days: 1)))) {
         int callCount = 0;
-        final dayOfWeek = date.weekday;
+        final sundayWeekdayIndex = _getSundayWeekdayIndex(normalizedDate);
         
-        if (dayOfWeek >= 1 && dayOfWeek <= 5) { // Weekdays
+        if (sundayWeekdayIndex >= 1 && sundayWeekdayIndex <= 5) { // Monday-Friday
           callCount = 5 + (day % 10) + ((date.hashCode % 8).abs());
-        } else { // Weekends
+        } else { // Sunday and Saturday
           callCount = (day % 4) + ((date.hashCode % 3).abs());
         }
         
         callCount = callCount.clamp(0, 20);
         
         if (callCount > 0) {
-          final normalizedDate = DateTime(date.year, date.month, date.day);
           data[normalizedDate] = callCount;
         }
       }
@@ -1331,9 +1967,467 @@ class DataService extends ChangeNotifier {
 
   // ========== ADDITIONAL HELPER METHODS ==========
 
-  Future<Map<String, dynamic>> getWeeklyCallSummary() async {
+  void clearCache() {
+    _clearCallCache();
+    notifyListeners();
+    debugPrint('✅ All caches cleared');
+  }
+
+  Map<String, dynamic> getCacheInfo() {
+    return {
+      'callDataCache': {
+        'entries': _callDataCache.length,
+        'keys': _callDataCache.keys.toList(),
+        'lastFetch': _lastCallDataFetch?.toIso8601String() ?? 'Never',
+        'memoryUsage': _calculateCacheMemoryUsage(),
+      },
+      'sessionInfo': {
+        'valid': hasValidSession,
+        'userId': userId ?? 'None',
+        'employeeRefId': employeeRefId ?? 'None',
+        'companyRef': companyRef ?? 'None',
+      },
+      'timestamp': DateTime.now().toIso8601String(),
+    };
+  }
+
+  int _calculateCacheMemoryUsage() {
     try {
-      final callData = await getCallData();
+      int totalEntries = 0;
+      _callDataCache.forEach((key, value) {
+        totalEntries += value.length;
+      });
+      return totalEntries;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  Future<bool> checkNetworkConnectivity() async {
+    try {
+      final response = await http.get(
+        Uri.parse('https://httpbin.org/status/200'),
+      ).timeout(const Duration(seconds: 5));
+      
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('Network connectivity check failed: $e');
+      return false;
+    }
+  }
+
+  Map<String, dynamic> getPerformanceInsights() {
+    return {
+      'salesPersonName': salesPersonName ?? 'Unknown',
+      'companyName': companyName ?? 'Unknown',
+      'branchName': branchName ?? 'Unknown',
+      'sessionActive': hasValidSession,
+      'lastActivity': DateTime.now().toIso8601String(),
+      'appVersion': '1.0.0',
+      'cacheStatus': {
+        'callDataCached': _callDataCache.isNotEmpty,
+        'lastFetch': _lastCallDataFetch?.toIso8601String() ?? 'Never',
+        'cacheKeys': _callDataCache.keys.length,
+      },
+    };
+  }
+
+  Map<String, String> getAppInfo() {
+    return {
+      'version': '1.0.0',
+      'build': '1',
+      'environment': 'production',
+      'lastUpdated': DateTime.now().toIso8601String(),
+      'platform': 'Flutter Web/Mobile',
+    };
+  }
+
+  Future<Map<String, dynamic>> getSyncStatus() async {
+    try {
+      final isConnected = await checkNetworkConnectivity();
+      
+      return {
+        'isOnline': isConnected,
+        'lastSync': DateTime.now().toIso8601String(),
+        'sessionValid': hasValidSession,
+        'dataLoaded': true,
+        'syncInProgress': false,
+        'cacheInfo': {
+          'callDataCached': _callDataCache.isNotEmpty,
+          'cacheEntries': _callDataCache.length,
+          'lastFetch': _lastCallDataFetch?.toIso8601String() ?? 'Never',
+        },
+      };
+    } catch (e) {
+      debugPrint('Error getting sync status: $e');
+      return {
+        'isOnline': false,
+        'lastSync': 'Never',
+        'sessionValid': false,
+        'dataLoaded': false,
+        'syncInProgress': false,
+        'cacheInfo': {
+          'callDataCached': false,
+          'cacheEntries': 0,
+          'lastFetch': 'Never',
+        },
+      };
+    }
+  }
+
+  // ✅ NEW: Enhanced data validation methods
+  bool isValidCallData(Map<String, dynamic> call) {
+    try {
+      // Check if call has required fields
+      final hasClientName = call.containsKey('client_name') || 
+                           call.containsKey('Client') || 
+                           call.containsKey('client');
+      
+      final hasCallDate = call.containsKey('call_date') || 
+                         call.containsKey('date') || 
+                         call.containsKey('Date');
+      
+      if (!hasClientName || !hasCallDate) {
+        debugPrint('⚠️  Invalid call data: missing required fields');
+        return false;
+      }
+      
+      // Validate date format
+      final dateStr = call['call_date']?.toString() ?? 
+                     call['date']?.toString() ?? 
+                     call['Date']?.toString() ?? '';
+      
+      if (dateStr.isEmpty) {
+        debugPrint('⚠️  Invalid call data: empty date');
+        return false;
+      }
+      
+      final parsedDate = _parseCallDate(dateStr);
+      if (parsedDate == null) {
+        debugPrint('⚠️  Invalid call data: unparseable date format: $dateStr');
+        return false;
+      }
+      
+      return true;
+    } catch (e) {
+      debugPrint('❌ Error validating call data: $e');
+      return false;
+    }
+  }
+
+  List<Map<String, dynamic>> filterValidCallData(List<Map<String, dynamic>> calls) {
+    try {
+      final validCalls = calls.where((call) => isValidCallData(call)).toList();
+      
+      if (validCalls.length != calls.length) {
+        final invalidCount = calls.length - validCalls.length;
+        debugPrint('⚠️  Filtered out $invalidCount invalid call entries');
+      }
+      
+      return validCalls;
+    } catch (e) {
+      debugPrint('❌ Error filtering call data: $e');
+      return calls;
+    }
+  }
+
+  // ✅ NEW: Data consistency methods
+  Future<Map<String, dynamic>> validateDataConsistency({
+    DateTime? specificDate,
+    bool detailed = false,
+  }) async {
+    try {
+      debugPrint('🔍 Starting data consistency validation...');
+      
+      final results = <String, dynamic>{
+        'timestamp': DateTime.now().toIso8601String(),
+        'checks': {},
+        'issues': [],
+        'summary': {},
+      };
+      
+      // Test 1: Session validation
+      results['checks']['session'] = {
+        'valid': hasValidSession,
+        'userId': userId != null && userId!.isNotEmpty,
+        'employeeRefId': employeeRefId != null && employeeRefId!.isNotEmpty,
+        'companyRef': companyRef != null && companyRef!.isNotEmpty,
+      };
+      
+      if (!hasValidSession) {
+        results['issues'].add('Invalid session detected');
+      }
+      
+      if (hasValidSession) {
+        // Test 2: API connectivity
+        try {
+          final testCalls = await getCalls(
+            fromDate: DateTime.now().subtract(Duration(days: 1)).toIso8601String(),
+            toDate: DateTime.now().toIso8601String(),
+            forceRefresh: true,
+            enableCache: false,
+          );
+          
+          results['checks']['api'] = {
+            'accessible': true,
+            'responseReceived': testCalls.isNotEmpty,
+            'dataFormat': testCalls.isNotEmpty ? isValidCallData(testCalls.first) : true,
+          };
+          
+          if (detailed && testCalls.isNotEmpty) {
+            results['checks']['sampleData'] = {
+              'totalCalls': testCalls.length,
+              'firstCall': testCalls.first,
+              'validEntries': filterValidCallData(testCalls).length,
+            };
+          }
+          
+        } catch (e) {
+          results['checks']['api'] = {
+            'accessible': false,
+            'error': e.toString(),
+          };
+          results['issues'].add('API connectivity issue: $e');
+        }
+        
+        // Test 3: Date-specific validation if requested
+        if (specificDate != null) {
+          try {
+            final specificCalls = await getCallsForDate(specificDate, forceRefresh: true);
+            final expectedCount = await getCallCountForDate(specificDate, forceRefresh: true);
+            
+            results['checks']['specificDate'] = {
+              'date': specificDate.toIso8601String(),
+              'callsFound': specificCalls.length,
+              'expectedCount': expectedCount,
+              'consistent': specificCalls.length == expectedCount,
+            };
+            
+            if (specificCalls.length != expectedCount) {
+              results['issues'].add('Date-specific count mismatch: expected $expectedCount, got ${specificCalls.length}');
+            }
+            
+          } catch (e) {
+            results['checks']['specificDate'] = {
+              'date': specificDate.toIso8601String(),
+              'error': e.toString(),
+            };
+            results['issues'].add('Date-specific validation failed: $e');
+          }
+        }
+      }
+      
+      // Generate summary
+      final totalChecks = results['checks'].length;
+      final totalIssues = (results['issues'] as List).length;
+      final healthScore = totalChecks > 0 ? ((totalChecks - totalIssues) / totalChecks * 100) : 0;
+      
+      results['summary'] = {
+        'totalChecks': totalChecks,
+        'totalIssues': totalIssues,
+        'healthScore': healthScore.round(),
+        'status': healthScore >= 80 ? 'Good' : (healthScore >= 60 ? 'Fair' : 'Poor'),
+      };
+      
+      debugPrint('✅ Data consistency check completed: ${results['summary']['status']} (${results['summary']['healthScore']}%)');
+      
+      return results;
+      
+    } catch (e) {
+      debugPrint('❌ Error during data consistency validation: $e');
+      return {
+        'timestamp': DateTime.now().toIso8601String(),
+        'error': e.toString(),
+        'checks': {},
+        'issues': ['Validation process failed: $e'],
+        'summary': {
+          'totalChecks': 0,
+          'totalIssues': 1,
+          'healthScore': 0,
+          'status': 'Failed',
+        },
+      };
+    }
+  }
+
+  // ✅ NEW: Performance monitoring
+  Future<Map<String, dynamic>> getPerformanceMetrics() async {
+    final stopwatch = Stopwatch()..start();
+    
+    try {
+      debugPrint('📊 Collecting performance metrics...');
+      
+      // Measure API response time
+      final apiStopwatch = Stopwatch()..start();
+      final testCalls = await getCalls(
+        fromDate: DateTime.now().subtract(Duration(days: 1)).toIso8601String(),
+        toDate: DateTime.now().toIso8601String(),
+        enableCache: false,
+      );
+      apiStopwatch.stop();
+      
+      // Measure cache performance
+      final cacheStopwatch = Stopwatch()..start();
+      await getCalls(
+        fromDate: DateTime.now().subtract(Duration(days: 1)).toIso8601String(),
+        toDate: DateTime.now().toIso8601String(),
+        enableCache: true,
+      );
+      cacheStopwatch.stop();
+      
+      stopwatch.stop();
+      
+      final metrics = {
+        'timestamp': DateTime.now().toIso8601String(),
+        'apiResponse': {
+          'timeMs': apiStopwatch.elapsedMilliseconds,
+          'callsReturned': testCalls.length,
+          'avgTimePerCall': testCalls.isNotEmpty ? apiStopwatch.elapsedMilliseconds / testCalls.length : 0,
+        },
+        'cachePerformance': {
+          'timeMs': cacheStopwatch.elapsedMilliseconds,
+          'speedupFactor': apiStopwatch.elapsedMilliseconds > 0 
+              ? (apiStopwatch.elapsedMilliseconds / cacheStopwatch.elapsedMilliseconds).toStringAsFixed(2)
+              : '0',
+        },
+        'totalProcessingTime': stopwatch.elapsedMilliseconds,
+        'cacheInfo': getCacheInfo(),
+        'sessionInfo': {
+          'valid': hasValidSession,
+          'activeTime': DateTime.now().toIso8601String(),
+        },
+      };
+      
+      debugPrint('📊 Performance metrics collected in ${stopwatch.elapsedMilliseconds}ms');
+      
+      return metrics;
+      
+    } catch (e) {
+      stopwatch.stop();
+      debugPrint('❌ Error collecting performance metrics: $e');
+      
+      return {
+        'timestamp': DateTime.now().toIso8601String(),
+        'error': e.toString(),
+        'totalProcessingTime': stopwatch.elapsedMilliseconds,
+        'cacheInfo': getCacheInfo(),
+      };
+    }
+  }
+
+  // ✅ NEW: Data export functionality
+  Map<String, dynamic> exportDashboardData({
+    bool includeCache = false,
+    bool includeMetrics = false,
+  }) {
+    try {
+      final exportData = <String, dynamic>{
+        'timestamp': DateTime.now().toIso8601String(),
+        'userInfo': {
+          'salesPersonName': salesPersonName,
+          'companyName': companyName,
+          'branchName': branchName,
+          'userId': userId,
+          'employeeRefId': employeeRefId,
+          'companyRef': companyRef,
+        },
+        'sessionInfo': {
+          'valid': hasValidSession,
+          'themeMode': _themeMode.name,
+        },
+      };
+      
+      if (includeCache) {
+        exportData['cacheInfo'] = getCacheInfo();
+        exportData['cacheData'] = {
+          'callDataKeys': _callDataCache.keys.toList(),
+          'lastFetch': _lastCallDataFetch?.toIso8601String(),
+        };
+      }
+      
+      if (includeMetrics) {
+        exportData['appInfo'] = getAppInfo();
+        exportData['performanceInsights'] = getPerformanceInsights();
+      }
+      
+      debugPrint('📤 Dashboard data exported');
+      
+      return exportData;
+      
+    } catch (e) {
+      debugPrint('❌ Error exporting dashboard data: $e');
+      return {
+        'error': e.toString(),
+        'timestamp': DateTime.now().toIso8601String(),
+      };
+    }
+  }
+
+  // ✅ NEW: Health check method
+  Future<Map<String, dynamic>> healthCheck() async {
+    try {
+      debugPrint('🏥 Running health check...');
+      
+      final healthData = <String, dynamic>{
+        'timestamp': DateTime.now().toIso8601String(),
+        'status': 'running',
+        'checks': {},
+      };
+      
+      // Check 1: Session health
+      healthData['checks']['session'] = hasValidSession;
+      
+      // Check 2: Network connectivity
+      healthData['checks']['network'] = await checkNetworkConnectivity();
+      
+      // Check 3: API availability
+      try {
+        final testResponse = await getCalls(
+          fromDate: DateTime.now().toIso8601String(),
+          toDate: DateTime.now().toIso8601String(),
+          enableCache: false,
+        );
+        healthData['checks']['api'] = true;
+      } catch (e) {
+        healthData['checks']['api'] = false;
+        healthData['apiError'] = e.toString();
+      }
+      
+      // Check 4: Cache status
+      healthData['checks']['cache'] = _callDataCache.isNotEmpty;
+      
+      // Overall status
+      final passedChecks = (healthData['checks'] as Map<String, dynamic>)
+          .values
+          .where((check) => check == true)
+          .length;
+      final totalChecks = (healthData['checks'] as Map<String, dynamic>).length;
+      
+      healthData['score'] = (passedChecks / totalChecks * 100).round();
+      healthData['status'] = healthData['score'] >= 75 ? 'healthy' : 'warning';
+      
+      if (healthData['score'] < 50) {
+        healthData['status'] = 'critical';
+      }
+      
+      debugPrint('🏥 Health check completed: ${healthData['status']} (${healthData['score']}%)');
+      
+      return healthData;
+      
+    } catch (e) {
+      debugPrint('❌ Health check failed: $e');
+      return {
+        'timestamp': DateTime.now().toIso8601String(),
+        'status': 'failed',
+        'error': e.toString(),
+        'score': 0,
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> getWeeklyCallSummary({bool forceRefresh = false}) async {
+    try {
+      final callData = await getCallData(forceRefresh: forceRefresh);
       
       Map<String, int> dailySummary = {};
       int totalCalls = 0;
@@ -1374,9 +2468,9 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  Future<Map<String, int>> getFollowupPriorityBreakdown() async {
+  Future<Map<String, int>> getFollowupPriorityBreakdown({bool forceRefresh = false}) async {
     try {
-      final allFollowups = await getFollowupData();
+      final allFollowups = await getFollowupData(forceRefresh: forceRefresh);
       
       Map<String, int> priorityCount = {
         'high': 0,
@@ -1401,9 +2495,9 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  Future<Map<String, int>> getActivityTypeBreakdown() async {
+  Future<Map<String, int>> getActivityTypeBreakdown({bool forceRefresh = false}) async {
     try {
-      final allFollowups = await getFollowupData();
+      final allFollowups = await getFollowupData(forceRefresh: forceRefresh);
       
       Map<String, int> activityCount = {};
       
@@ -1421,71 +2515,54 @@ class DataService extends ChangeNotifier {
     }
   }
 
-  Map<String, dynamic> getPerformanceInsights() {
-    return {
-      'salesPersonName': salesPersonName ?? 'Unknown',
-      'companyName': companyName ?? 'Unknown',
-      'branchName': branchName ?? 'Unknown',
-      'sessionActive': hasValidSession,
-      'lastActivity': DateTime.now().toIso8601String(),
-      'appVersion': '1.0.0',
-    };
-  }
-
-  Map<String, String> getAppInfo() {
-    return {
-      'version': '1.0.0',
-      'build': '1',
-      'environment': 'production',
-      'lastUpdated': DateTime.now().toIso8601String(),
-      'platform': 'Flutter Web/Mobile',
-    };
-  }
-
-  Future<bool> checkNetworkConnectivity() async {
-    try {
-      final response = await http.get(
-        Uri.parse('https://httpbin.org/status/200'),
-      ).timeout(const Duration(seconds: 5));
-      
-      return response.statusCode == 200;
-    } catch (e) {
-      debugPrint('Network connectivity check failed: $e');
-      return false;
-    }
-  }
-
-  Future<Map<String, dynamic>> getSyncStatus() async {
-    try {
-      final isConnected = await checkNetworkConnectivity();
-      
-      return {
-        'isOnline': isConnected,
-        'lastSync': DateTime.now().toIso8601String(),
-        'sessionValid': hasValidSession,
-        'dataLoaded': true,
-        'syncInProgress': false,
-      };
-    } catch (e) {
-      debugPrint('Error getting sync status: $e');
-      return {
-        'isOnline': false,
-        'lastSync': 'Never',
-        'sessionValid': false,
-        'dataLoaded': false,
-        'syncInProgress': false,
-      };
-    }
-  }
-
-  void clearCache() {
-    notifyListeners();
-    debugPrint('Cache cleared');
-  }
-
   @override
   void dispose() {
-    debugPrint('DataService disposed');
+    debugPrint('🗑️  DataService disposed');
+    _clearCallCache();
     super.dispose();
+  }
+}
+
+// ✅ NEW: Extension methods for additional functionality
+extension DataServiceExtensions on DataService {
+  
+  /// Quick access to formatted current week data
+  Future<String> getCurrentWeekSummary() async {
+    try {
+      final weekData = await getCallData();
+      final totalCalls = weekData.fold<int>(0, (sum, day) => sum + (day['calls'] as int));
+      final todayCalls = weekData.firstWhere(
+        (day) => day['isToday'] == true,
+        orElse: () => {'calls': 0},
+      )['calls'] as int;
+      
+      return 'Week: $totalCalls calls | Today: $todayCalls calls';
+    } catch (e) {
+      return 'Unable to load week summary';
+    }
+  }
+  
+  /// Quick access to urgent followups count
+  Future<int> getUrgentFollowupsCount() async {
+    try {
+      final stats = await getFollowupStats();
+      return (stats['today'] as int) + (stats['overdue'] as int);
+    } catch (e) {
+      return 0;
+    }
+  }
+  
+  /// Check if user has activity today
+  Future<bool> hasActivityToday() async {
+    try {
+      final results = await Future.wait([
+        getCallCountForDate(DateTime.now()),
+        getTodayFollowups(),
+      ]);
+      
+      return (results[0] as int) > 0 || (results[1] as List).isNotEmpty;
+    } catch (e) {
+      return false;
+    }
   }
 }

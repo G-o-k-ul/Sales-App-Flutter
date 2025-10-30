@@ -17,6 +17,38 @@ class CallEntryPage extends StatefulWidget {
 }
 
 class _CallEntryPageState extends State<CallEntryPage> {
+  // Call Activity LOV - hardcoded list with exact case preservation
+  static const List<String> callActivityOptions = [
+    'POSITIVE',
+    'TELECALL NEW CUSTOMER SUBSEQUENT FOLLOWUP',
+    'Telecall - Existing customer',
+    'Telecall - Prospective customer',
+    'Telecall - Prospective customer subsequent followup',
+    'Telecall - Lost customer',
+    'Telecall - Lost customer subsequent followup',
+    'Visit - New customer first visit',
+    'Visit - New customer subsequent followup',
+    'Visit - Existing customer',
+    'joint visit',
+    'Visit - Prospective customer',
+    'Visit - Prospective customer subsequent followup',
+    'Visit - Lost customer',
+    'Visit - Lost customer subsequent followup',
+    'Cold Call',
+    'Cold Call Follwup',
+    'Prospect',
+    'Hot Prospect',
+    'Pre-plan Sales Call',
+    'Combined call',
+    'new customer',
+    'Actual',
+    'planed',
+    'Email markering',
+    'joint call',
+    'jiwoo',
+    'New call',
+  ];
+
   final Map<String, TextEditingController> controllers = {};
   final TextEditingController phoneController = TextEditingController();
   final Set<String> errorFields = {};
@@ -440,6 +472,7 @@ class _CallEntryPageState extends State<CallEntryPage> {
     debugPrint('=== CALL PAYLOAD ===');
     debugPrint('client_contact_no: "${payload['client_contact_no']}"');
     debugPrint('phoneController.text: "${phoneController.text}"');
+    debugPrint('call_activity: "${payload['call_activity']}"');
     debugPrint('sales_person_remarks: "${payload['sales_person_remarks']}"');
     debugPrint('Full payload: $payload');
     debugPrint('===================');
@@ -564,6 +597,7 @@ class _CallEntryPageState extends State<CallEntryPage> {
     String? label,
     String? errorText,
     Widget? suffixIcon,
+    bool isDropdown = false,
   }) {
     return InputDecoration(
       labelText: label,
@@ -599,7 +633,10 @@ class _CallEntryPageState extends State<CallEntryPage> {
         borderRadius: BorderRadius.circular(8),
         borderSide: const BorderSide(color: Colors.red, width: 2),
       ),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: 12, 
+        vertical: isDropdown ? 8 : 10
+      ),
       errorText: errorText,
       errorStyle: const TextStyle(color: Colors.red, fontSize: 11),
       suffixIcon: suffixIcon,
@@ -611,6 +648,7 @@ class _CallEntryPageState extends State<CallEntryPage> {
     bool readOnlyField = key == "latitude" || key == "longitude";
     bool isDateField = key == "call_date";
     bool isClientNameField = key == "client_name";
+    bool isCallActivityField = key == "call_activity"; // Added this line
 
     final Set<String> mandatoryFields = {
       'client_name',
@@ -674,6 +712,60 @@ class _CallEntryPageState extends State<CallEntryPage> {
                 isError: hasError,
                 errorText: errorText,
               ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Call Activity Dropdown Field
+    if (isCallActivityField) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            buildLabel(fieldLabels[key]!, mandatoryFields.contains(key)),
+            const SizedBox(height: 6),
+            DropdownButtonFormField<String>(
+              value: controllers[key]?.text.isEmpty == true ? null : controllers[key]?.text,
+              decoration: _inputDecoration(
+                isError: hasError,
+                errorText: errorText,
+                isDropdown: true,
+              ),
+              style: const TextStyle(fontSize: 14, color: Color(0xFF212121)),
+              dropdownColor: Colors.white,
+              items: callActivityOptions.map((String activity) {
+                return DropdownMenuItem<String>(
+                  value: activity,
+                  child: Text(
+                    activity,
+                    style: const TextStyle(fontSize: 14, color: Color(0xFF212121)),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                );
+              }).toList(),
+              onChanged: (String? newValue) {
+                setState(() {
+                  controllers[key]?.text = newValue ?? '';
+                  // Clear error when user selects an option
+                  if (hasError) {
+                    errorFields.remove(key);
+                    fieldErrors.remove(key);
+                  }
+                });
+              },
+              hint: const Text(
+                'Select Call Activity',
+                style: TextStyle(color: Color(0xFF757575), fontSize: 14),
+              ),
+              isExpanded: true,
+              icon: Icon(
+                Icons.arrow_drop_down,
+                color: hasError ? Colors.red : const Color(0xFF757575),
+              ),
+              menuMaxHeight: 300, // Limit dropdown height for better UX
             ),
           ],
         ),
@@ -954,7 +1046,6 @@ class ClientSelectionDialog extends StatefulWidget {
   @override
   State<ClientSelectionDialog> createState() => _ClientSelectionDialogState();
 }
-
 class _ClientSelectionDialogState extends State<ClientSelectionDialog> {
   final TextEditingController _searchController = TextEditingController();
   List<Map<String, dynamic>> filteredClients = [];
