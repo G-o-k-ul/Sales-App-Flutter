@@ -353,18 +353,29 @@ class _FollowupListPageState extends State<FollowupListPage>
     );
   }
 
-  // ✅ UPDATED: Removed reload icon button
+  // ✅ UPDATED: Title aligned to left corner (exactly like your example)
   Widget _buildTitleSection(double padding) {
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: padding, vertical: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('Pending Follow-ups',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF212121))),
-          Text('Total: ${followups.length} follow-up${followups.length != 1 ? 's' : ''}',
-              style: const TextStyle(fontSize: 12, color: Color(0xFF757575))),
-        ],
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Follow-up',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF212121),
+              ),
+            ),
+            Text(
+              'Total: ${followups.length} follow-up${followups.length != 1 ? 's' : ''}',
+              style: const TextStyle(fontSize: 12, color: Color(0xFF757575)),
+            ),
+          ],
+        ),
       ),
     );
   }
