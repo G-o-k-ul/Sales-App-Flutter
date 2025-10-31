@@ -493,7 +493,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     }
   }
 
-  // ✅ UPDATED: Use new DataService methods with enhanced error handling
   Future<void> _loadFollowupData() async {
     if (!mounted) return;
     setState(() {
@@ -506,12 +505,10 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
       
       debugPrint('🔄 Loading followup data for dashboard...');
       
-      // ✅ Use the new enhanced followup data method
       final followupStats = await dataService.getFollowupStats(forceRefresh: false);
       
       debugPrint('📋 Followup stats loaded: ${followupStats['total']} total');
       
-      // Get actual followup items for display
       final followupItemsData = await dataService.getFollowupData(forceRefresh: false);
       
       if (mounted) {
@@ -536,7 +533,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     }
   }
 
-  // ✅ UPDATED: Use new DataService methods with batch optimization
   Future<void> _loadCallData() async {
     if (!mounted) return;
     setState(() {
@@ -549,7 +545,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
       
       debugPrint('🔄 Loading call data for dashboard...');
       
-      // ✅ Use the enhanced batch fetch method for better performance
       final batchData = await dataService.batchFetchDashboardData(
         forceRefresh: false,
         specificWeek: currentWeekStart,
@@ -557,11 +552,9 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
       );
       
       if (mounted && batchData.isNotEmpty) {
-        // Extract weekly data
         final weeklyData = batchData['weeklyCallData'] ?? [];
         final weeklyCallData = weeklyData.map((e) => CallDataPoint.fromMap(e)).toList();
         
-        // Extract monthly data
         Map<DateTime, int> monthlyData = {};
         if (batchData.containsKey('monthlyCallData')) {
           final monthlyItems = batchData['monthlyCallData'] ?? [];
@@ -576,7 +569,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           }
         }
         
-        // Fallback to individual methods if batch failed
         if (weeklyCallData.isEmpty) {
           debugPrint('⚠️  Batch fetch incomplete, using fallback methods');
           
@@ -680,7 +672,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     }
   }
 
-  // ✅ UPDATED: Profile dialog with key-value format
   void _showProfileDialog() {
     final dataService = Provider.of<DataService>(context, listen: false);
     showDialog(
@@ -736,18 +727,16 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     );
   }
 
-  // ✅ UPDATED: Profile row with key-value format like client list
   Widget _buildProfileRow(String label, String value) {
     final hasValue = value.isNotEmpty;
     
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8), // Reduced spacing
+      padding: const EdgeInsets.only(bottom: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Key
           SizedBox(
-            width: 140, // Slightly wider for longer labels
+            width: 140,
             child: Text(
               '$label:',
               style: const TextStyle(
@@ -757,8 +746,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
               ),
             ),
           ),
-          
-          // Value
           Expanded(
             child: Text(
               hasValue ? value : '',
@@ -766,9 +753,9 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
                 fontSize: 14,
                 color: hasValue ? AppColors.textPrimary : Colors.grey,
                 fontWeight: hasValue ? FontWeight.w500 : FontWeight.normal,
-                height: 1.1, // Compact line height
+                height: 1.1,
               ),
-              maxLines: 2, // Allow up to 2 lines if needed
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -1464,7 +1451,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     }
   }
 
-  // ✅ CRITICAL UPDATE: Use enhanced DataService method for date selection
   Future<void> _onDateSelected(DateTime selectedDate) async {
     final normalizedSelectedDate = DateTime(selectedDate.year, selectedDate.month, selectedDate.day);
     
@@ -1489,26 +1475,22 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     }
   }
 
-  // ✅ COMPLETELY REWRITTEN: Use new DataService method with enhanced error handling
   Future<void> _loadCallDetailsForDate(DateTime date) async {
     try {
       final dataService = Provider.of<DataService>(context, listen: false);
 
       debugPrint('📞 Loading call details for dashboard date: $date');
 
-      // ✅ Use the new enhanced method from DataService
       final callDetails = await dataService.getCallDetailsForDate(
         date,
-        forceRefresh: false, // Use cache if available for better performance
+        forceRefresh: false,
       );
       
       debugPrint('✅ Dashboard call details loaded: ${callDetails.length} calls');
       
       if (mounted) {
-        // Convert to CallItem objects
         final callItems = callDetails.map((call) => CallItem.fromMap(call)).toList();
         
-        // Additional client-side filtering for extra safety
         final filteredCalls = callItems.where((call) {
           if (call.callDate == null) return false;
           final callDateNormalized = DateTime(call.callDate!.year, call.callDate!.month, call.callDate!.day);
@@ -1523,7 +1505,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           _isLoadingCallDetails = false;
         });
         
-        // Show success message if calls found
         if (filteredCalls.isNotEmpty && mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -1589,7 +1570,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     });
   }
 
-  // ✅ UPDATED: Use enhanced DataService refresh methods
   Future<void> _refreshDashboard() async {
     if (isRefreshing) return;
     
@@ -1605,20 +1585,17 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           
           debugPrint('🔄 Refreshing dashboard with enhanced methods...');
           
-          // ✅ Use the smart refresh method from DataService
           await dataService.smartRefresh(
             forceAll: false,
             specificSections: ['calls', 'followups'],
           );
           
-          // Reload local data
           await Future.wait([
             _loadUserData(), 
             _loadFollowupData(), 
             _loadCallData()
           ]);
           
-          // Refresh call details if visible
           if (_showCallDetails && _selectedDate != null) {
             await _loadCallDetailsForDate(_selectedDate!);
           }
@@ -1781,7 +1758,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     );
   }
 
-  // ✅ CRITICAL UPDATE: Enhanced call details section with navigation to Call List
   Widget _buildCallDetailsSection() {
     if (!_showCallDetails || _selectedDate == null) return const SizedBox.shrink();
     return SlideTransition(
@@ -1875,7 +1851,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     );
   }
 
-  // ✅ NEW: Navigate to filtered call list page
   void _navigateToFilteredCallList(DateTime selectedDate) {
     final dataService = Provider.of<DataService>(context, listen: false);
     
@@ -1906,7 +1881,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
       ),
     );
   }
-
   Widget _buildEmptyCallState() {
     return Container(
       padding: const EdgeInsets.all(32),
@@ -1922,17 +1896,15 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     );
   }
 
-  // ✅ NEW: Enhanced call list with navigation option
   Widget _buildEnhancedCallList() {
     return Container(
       constraints: const BoxConstraints(maxHeight: 300),
       child: Column(
         children: [
-          // Show limited calls with option to view more
           Expanded(
             child: ListView.separated(
               padding: const EdgeInsets.all(16),
-              itemCount: _selectedDateCalls.take(3).length, // ✅ Show only first 3
+              itemCount: _selectedDateCalls.take(3).length,
               separatorBuilder: (context, index) => Divider(color: Colors.grey.withOpacity(0.3), height: 1),
               itemBuilder: (context, index) {
                 final call = _selectedDateCalls[index];
@@ -1941,7 +1913,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
             ),
           ),
           
-          // ✅ NEW: Show "View All" button if more calls exist
           if (_selectedDateCalls.length > 3)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -1974,13 +1945,11 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     );
   }
 
-  // ✅ NEW: Enhanced call item with better information
   Widget _buildEnhancedCallItem(CallItem call) {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         children: [
-          // Call icon
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
@@ -1991,7 +1960,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           ),
           const SizedBox(width: 12),
           
-          // Call details
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2106,8 +2074,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
             onPressed: () async {
               Navigator.pop(context);
               
-              // ✅ Use enhanced logout with cache clearing
-              await dataService.clearAllData(); // This now clears cache too
+              await dataService.clearAllData();
               
               if (mounted) Navigator.pushReplacementNamed(context, '/login');
             },
@@ -2126,11 +2093,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
   void _navigateTo(BuildContext context, String routeName) {
     Navigator.pop(context);
     Navigator.pushNamed(context, routeName);
-  }
-
-  // ✅ NEW: Helper method to format time
-  String _formatTime(DateTime time) {
-    return DateFormat('HH:mm').format(time);
   }
 
   @override
@@ -2177,7 +2139,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           ],
         ),
         actions: [
-          // ✅ Enhanced connectivity indicator
           if (!_isOnline)
             Container(
               margin: const EdgeInsets.only(right: 8),
@@ -2189,7 +2150,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
               child: const Icon(Icons.wifi_off, color: Colors.white, size: 16),
             ),
           
-          // ✅ NEW: Refresh indicator when refreshing
           if (isRefreshing)
             Container(
               margin: const EdgeInsets.only(right: 8),
@@ -2228,7 +2188,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // ✅ UPDATED: Removed online status indicator from header
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
                 child: Column(
@@ -2246,7 +2205,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
                             ],
                           ),
                         ),
-                        // ✅ REMOVED: Online/Offline status indicator
                       ],
                     ),
                   ],
@@ -2271,31 +2229,9 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
                   )
                 )
               else ...[
-                Row(
-                  children: [
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 20),
-                      child: Text("Call Analytics", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
-                    ),
-                    const Spacer(),
-                    // ✅ NEW: Manual refresh button for call data
-                    Padding(
-                      padding: const EdgeInsets.only(right: 20),
-                      child: IconButton(
-                        onPressed: isRefreshing ? null : () async {
-                          final dataService = Provider.of<DataService>(context, listen: false);
-                          await dataService.refreshCallData(force: true);
-                          await _loadCallData();
-                        },
-                        icon: Icon(
-                          Icons.refresh,
-                          color: isRefreshing ? Colors.grey : AppColors.primary,
-                          size: 20,
-                        ),
-                        tooltip: 'Refresh call data',
-                      ),
-                    ),
-                  ],
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 20),
+                  child: Text("Call Analytics", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
                 ),
                 const SizedBox(height: 15),
                 _buildCallActivityBarGraph(),
@@ -2319,14 +2255,6 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
               "Powered by Fresa Technologies", 
               style: TextStyle(fontSize: 12, color: Colors.grey, fontWeight: FontWeight.w500)
             ),
-            // ✅ NEW: Show data freshness indicator
-            if (hasDataLoaded) ...[
-              const SizedBox(width: 16),
-              Text(
-                "• Last updated: ${_formatTime(DateTime.now())}", 
-                style: TextStyle(fontSize: 10, color: Colors.grey.withOpacity(0.7))
-              ),
-            ],
           ],
         ),
       ),
