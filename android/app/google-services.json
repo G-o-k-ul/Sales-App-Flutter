@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1012947940395",
+    "project_id": "fresa-sales",
+    "storage_bucket": "fresa-sales.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1012947940395:android:233b2b83d629b0363b266e",
+        "android_client_info": {
+          "package_name": "com.example.sales_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA2ahj92xeb62prqNVd7ybnHmiL6I8g2S0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
