@@ -1,4 +1,4 @@
-// Project-level build.gradle
+// Project-level build.gradle.kts
 
 buildscript {
     repositories {
@@ -8,6 +8,7 @@ buildscript {
     dependencies {
         classpath("com.android.tools.build:gradle:8.1.1")
         classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.10")
+        classpath("com.google.gms:google-services:4.4.2") // ✅ Merged Firebase dependency here
     }
 }
 
@@ -18,7 +19,7 @@ allprojects {
     }
 }
 
-// Centralized build output
+// ✅ Centralized build output
 val newBuildDir: Directory =
     rootProject.layout.buildDirectory
         .dir("../../build")
@@ -34,7 +35,7 @@ subprojects {
     project.evaluationDependsOn(":app")
 }
 
-// Clean task
+// ✅ Clean task
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }
