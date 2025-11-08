@@ -6,8 +6,6 @@ import 'call_entry_page.dart';
 import 'dashboard_page.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
-
-// Color Constants for consistency
 class AppColors {
   static const Color primary = Color(0xFF1565C0);
   static const Color primaryDark = Color(0xFF0D47A1);
@@ -786,7 +784,6 @@ class _CallListPageState extends State<CallListPage> with SingleTickerProviderSt
     );
   }
 
-  // ✅ UPDATED: Simplified call card without blue info icon - only call button
   Widget _buildCallCard(Map<String, dynamic> call, int index) {
     final hasPhone = call['contact_no'] != null && 
                      call['contact_no'] != 'N/A' && 
@@ -865,7 +862,6 @@ class _CallListPageState extends State<CallListPage> with SingleTickerProviderSt
             ),
           ],
         ),
-        // Only show call button if phone number exists
         trailing: hasPhone ? Container(
           decoration: BoxDecoration(
             color: AppColors.success.withOpacity(0.1),
@@ -879,7 +875,6 @@ class _CallListPageState extends State<CallListPage> with SingleTickerProviderSt
             constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
           ),
         ) : null,
-        // Card tap opens details
         onTap: () => _showCallDetailsBottomSheet(context, call),
       ),
     );
@@ -919,8 +914,6 @@ class _CallListPageState extends State<CallListPage> with SingleTickerProviderSt
       ),
     );
   }
-
-  // ✅ UPDATED: Details page with key-value format like client list
   void _showCallDetailsBottomSheet(BuildContext context, Map<String, dynamic> call) {
     showModalBottomSheet(
       context: context,
@@ -943,7 +936,6 @@ class _CallListPageState extends State<CallListPage> with SingleTickerProviderSt
                 ),
                 child: Column(
                   children: [
-                    // Handle bar
                     Container(
                       margin: const EdgeInsets.only(top: 8),
                       width: 40,
@@ -953,8 +945,6 @@ class _CallListPageState extends State<CallListPage> with SingleTickerProviderSt
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
-                    
-                    // Header
                     Container(
                       padding: const EdgeInsets.all(16),
                       decoration: const BoxDecoration(
@@ -995,15 +985,13 @@ class _CallListPageState extends State<CallListPage> with SingleTickerProviderSt
                         ],
                       ),
                     ),
-                    
-                    // ✅ UPDATED: Content with key-value format and reduced gaps
                     Expanded(
                       child: SingleChildScrollView(
                         controller: scrollController,
-                        padding: const EdgeInsets.all(12), // Reduced from 16
+                        padding: const EdgeInsets.all(12), 
                         child: Container(
                           width: double.infinity,
-                          padding: const EdgeInsets.all(16), // Reduced from 20
+                          padding: const EdgeInsets.all(16), 
                           decoration: BoxDecoration(
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(16),
@@ -1019,7 +1007,6 @@ class _CallListPageState extends State<CallListPage> with SingleTickerProviderSt
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              // Client Name Header
                               Center(
                                 child: Column(
                                   children: [
@@ -1027,7 +1014,7 @@ class _CallListPageState extends State<CallListPage> with SingleTickerProviderSt
                                       call['client_name'] ?? 'Unknown Client',
                                       textAlign: TextAlign.center,
                                       style: const TextStyle(
-                                        fontSize: 20, // Reduced from 22
+                                        fontSize: 20, 
                                         fontWeight: FontWeight.bold,
                                         color: AppColors.primary,
                                       ),
@@ -1057,13 +1044,10 @@ class _CallListPageState extends State<CallListPage> with SingleTickerProviderSt
                                 ),
                               ),
                               
-                              const SizedBox(height: 16), // Reduced from 24
-                              
-                              // ✅ UPDATED: All details in key-value format
+                              const SizedBox(height: 16), 
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  // Basic Information
                                   _buildKeyValueRow('Client Name', call['client_name']),
                                   _buildKeyValueRow('Contact Name', call['contact_name']),
                                   _buildKeyValueRow('Mobile Number', call['contact_no'], 
@@ -1074,23 +1058,19 @@ class _CallListPageState extends State<CallListPage> with SingleTickerProviderSt
                                   ),
                                   _buildKeyValueRow('Email', call['email_to']),
                                   _buildKeyValueRow('Address', call['address']),
-                                  
-                                  // Compact separator
+
                                   const Padding(
-                                    padding: EdgeInsets.symmetric(vertical: 8), // Reduced from 16
+                                    padding: EdgeInsets.symmetric(vertical: 8), 
                                     child: Divider(color: AppColors.cardBorder),
                                   ),
                                   
-                                  // Call Information
                                   _buildKeyValueRow('Call Date', 
                                     call['_display_date'] ?? _formatDateForDisplay(call['call_date'])),
                                   _buildKeyValueRow('Activity', call['call_activity']),
                                   _buildKeyValueRow('Services', call['services']),
-                                  
-                                  // Follow-up Information (if exists)
                                   if (_hasFollowup(call)) ...[
                                     const Padding(
-                                      padding: EdgeInsets.symmetric(vertical: 8), // Reduced from 16
+                                      padding: EdgeInsets.symmetric(vertical: 8), 
                                       child: Divider(color: AppColors.cardBorder),
                                     ),
                                     _buildKeyValueRow('Follow-up Date', 
@@ -1098,10 +1078,9 @@ class _CallListPageState extends State<CallListPage> with SingleTickerProviderSt
                                     _buildKeyValueRow('Follow-up Activity', call['followup_activity']),
                                   ],
                                   
-                                  // Remarks (if exists)
                                   if (_hasRemarks(call)) ...[
                                     const Padding(
-                                      padding: EdgeInsets.symmetric(vertical: 8), // Reduced from 16
+                                      padding: EdgeInsets.symmetric(vertical: 8), 
                                       child: Divider(color: AppColors.cardBorder),
                                     ),
                                     if (call['remarks'] != null && call['remarks'].toString().trim().isNotEmpty)
@@ -1126,7 +1105,7 @@ class _CallListPageState extends State<CallListPage> with SingleTickerProviderSt
     );
   }
 
-  // ✅ UPDATED: Key-Value row widget for details page (same as client list)
+  
   Widget _buildKeyValueRow(
     String key, 
     dynamic value, {
@@ -1137,11 +1116,11 @@ class _CallListPageState extends State<CallListPage> with SingleTickerProviderSt
     final hasValue = _hasValue(value);
     
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8), // Reduced from 12
+      padding: const EdgeInsets.only(bottom: 8), 
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Key
+
           SizedBox(
             width: 120,
             child: Text(
@@ -1154,7 +1133,6 @@ class _CallListPageState extends State<CallListPage> with SingleTickerProviderSt
             ),
           ),
           
-          // Value and Action
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1168,13 +1146,12 @@ class _CallListPageState extends State<CallListPage> with SingleTickerProviderSt
                           fontSize: 14,
                           color: hasValue ? AppColors.textPrimary : Colors.grey,
                           fontWeight: hasValue ? FontWeight.w500 : FontWeight.normal,
-                          height: multiline ? 1.3 : 1.1, // Reduced line height
+                          height: multiline ? 1.3 : 1.1, 
                         ),
-                        maxLines: multiline ? null : 2, // Reduced from 3
+                        maxLines: multiline ? null : 2, 
                         overflow: multiline ? null : TextOverflow.ellipsis,
                       ),
                     ),
-                    // Action button (if provided)
                     if (action != null && actionText != null && hasValue) ...[
                       const SizedBox(width: 8),
                       GestureDetector(
@@ -1206,15 +1183,13 @@ class _CallListPageState extends State<CallListPage> with SingleTickerProviderSt
       ),
     );
   }
-
-  // ✅ UPDATED: Helper method to check if value exists and is not empty
   bool _hasValue(dynamic value) {
     return value != null && 
            value != 'N/A' && 
            value.toString().trim().isNotEmpty;
   }
 
-  // Helper methods
+
   bool _canCall(dynamic phoneNumber) {
     return phoneNumber != null && 
            phoneNumber != 'N/A' && 

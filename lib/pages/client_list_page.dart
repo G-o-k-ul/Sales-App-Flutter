@@ -5,8 +5,6 @@ import '../services/data_service.dart';
 import 'client_create_page.dart';
 import 'dashboard_page.dart';
 import 'package:intl/intl.dart';
-
-// Color Constants for consistency
 class AppColors {
   static const Color primary = Color(0xFF1565C0);
   static const Color primaryDark = Color(0xFF0D47A1);
@@ -56,8 +54,6 @@ class _ClientListPageState extends State<ClientListPage>
     _fadeAnimation = Tween<double>(begin: 0, end: 1).animate(_animationController);
 
     _loadClients();
-
-    // Auto refresh every 30 seconds
     _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) => _loadClients());
   }
 
@@ -65,8 +61,6 @@ class _ClientListPageState extends State<ClientListPage>
     if (!mounted) return;
 
     final dataService = widget.dataService;
-
-    // Ensure session/user_id is loaded
     await dataService.loadSession();
 
     setState(() {
@@ -79,14 +73,11 @@ class _ClientListPageState extends State<ClientListPage>
 
       final newClients = apiData.map((item) {
         return {
-          // ✅ UPDATED: Clean handling of null/empty values - show blank instead of N/A
           'client_name': item['Client_Name']?.toString() ?? item['Client']?.toString() ?? '',
           'mobile': item['Mobile']?.toString() ?? '',
           'email': item['Email']?.toString() ?? '',
           'city': item['city']?.toString() ?? item['City']?.toString() ?? '',
           'country': item['country']?.toString() ?? item['Country']?.toString() ?? '',
-          
-          // Complete Details (for popup)
           'record_status': item['Record_Status']?.toString() ?? 'PENDING',
           'door_no': item['Door_No']?.toString() ?? '',
           'building_name': item['Building_Name']?.toString() ?? '',
@@ -102,8 +93,6 @@ class _ClientListPageState extends State<ClientListPage>
           'gstin': item['GSTIN']?.toString() ?? '',
           'rcm_applicable': item['RCM_Applicable']?.toString() ?? '',
           'remarks': item['Remarks']?.toString() ?? '',
-          
-          // Legacy fields for backward compatibility
           'refID': item['Ref_id']?.toString() ?? '',
           'contact': item['ContactName']?.toString() ?? item['Contact_Person']?.toString() ?? '',
         };
@@ -125,8 +114,6 @@ class _ClientListPageState extends State<ClientListPage>
           var client = clients[i];
           debugPrint('Client ${i + 1}: ${client['client_name']}, City: ${client['city']}, Country: ${client['country']}, Status: ${client['record_status']}');
         }
-        
-        // ✅ ADD: Status distribution count
         final statusCounts = <String, int>{};
         for (var client in clients) {
           final status = client['record_status']?.toString().toUpperCase() ?? 'UNKNOWN';
@@ -567,8 +554,6 @@ class _ClientListPageState extends State<ClientListPage>
       ),
     );
   }
-
-  // ✅ UPDATED: List card now ALWAYS shows City and Country regardless of empty values
   Widget _buildClientCard(Map<String, dynamic> client, int index) {
     return Card(
       color: Colors.white,
@@ -595,8 +580,6 @@ class _ClientListPageState extends State<ClientListPage>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(height: 6),
-            
-            // ✅ UPDATED: ALWAYS show City (even if empty)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
@@ -608,8 +591,6 @@ class _ClientListPageState extends State<ClientListPage>
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            
-            // ✅ UPDATED: ALWAYS show Country (even if empty)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
@@ -621,8 +602,6 @@ class _ClientListPageState extends State<ClientListPage>
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            
-            // Mobile with icon - only show if value exists
             if (client['mobile']?.toString().trim().isNotEmpty == true)
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
@@ -639,7 +618,6 @@ class _ClientListPageState extends State<ClientListPage>
                   ],
                 ),
               ),
-            // Email with icon - only show if value exists
             if (client['email']?.toString().trim().isNotEmpty == true)
               Row(
                 children: [
@@ -659,7 +637,6 @@ class _ClientListPageState extends State<ClientListPage>
               ),
           ],
         ),
-        // Card tap opens details
         onTap: () => _showClientDetailsBottomSheet(context, client),
       ),
     );
@@ -699,8 +676,6 @@ class _ClientListPageState extends State<ClientListPage>
       ),
     );
   }
-
-  // ✅ UPDATED: Details page with reduced gaps and compact layout
   void _showClientDetailsBottomSheet(
       BuildContext context, Map<String, dynamic> client) {
     showModalBottomSheet(
@@ -724,7 +699,6 @@ class _ClientListPageState extends State<ClientListPage>
                 ),
                 child: Column(
                   children: [
-                    // Handle bar
                     Container(
                       margin: const EdgeInsets.only(top: 8),
                       width: 40,
@@ -734,8 +708,6 @@ class _ClientListPageState extends State<ClientListPage>
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
-                    
-                    // Header
                     Container(
                       padding: const EdgeInsets.all(16),
                       decoration: const BoxDecoration(
@@ -776,15 +748,13 @@ class _ClientListPageState extends State<ClientListPage>
                         ],
                       ),
                     ),
-                    
-                    // ✅ UPDATED: Content with reduced gaps and compact spacing
                     Expanded(
                       child: SingleChildScrollView(
                         controller: scrollController,
-                        padding: const EdgeInsets.all(12), // Reduced from 16
+                        padding: const EdgeInsets.all(12), 
                         child: Container(
                           width: double.infinity,
-                          padding: const EdgeInsets.all(16), // Reduced from 20
+                          padding: const EdgeInsets.all(16), 
                           decoration: BoxDecoration(
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(16),
@@ -800,7 +770,6 @@ class _ClientListPageState extends State<ClientListPage>
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              // Client Name Header
                               Center(
                                 child: Text(
                                   client['client_name']?.toString().isNotEmpty == true 
@@ -808,7 +777,7 @@ class _ClientListPageState extends State<ClientListPage>
                                     : 'Unnamed Client',
                                   textAlign: TextAlign.center,
                                   style: const TextStyle(
-                                    fontSize: 20, // Reduced from 22
+                                    fontSize: 20, 
                                     fontWeight: FontWeight.bold,
                                     color: AppColors.primary,
                                   ),
@@ -817,23 +786,16 @@ class _ClientListPageState extends State<ClientListPage>
                                 ),
                               ),
                               
-                              const SizedBox(height: 16), // Reduced from 24
-                              
-                              // All details in key-value format with reduced gaps
+                              const SizedBox(height: 16), 
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  // Basic Information
                                   _buildKeyValueRow('Client Name', client['client_name']),
                                   _buildKeyValueRow('Contact Person', client['contact']),
-                                  
-                                  // Compact separator
                                   const Padding(
-                                    padding: EdgeInsets.symmetric(vertical: 8), // Reduced from 16
+                                    padding: EdgeInsets.symmetric(vertical: 8), 
                                     child: Divider(color: AppColors.cardBorder),
                                   ),
-                                  
-                                  // Address Information  
                                   _buildKeyValueRow('Door No', client['door_no']),
                                   _buildKeyValueRow('Building', client['building_name']),
                                   _buildKeyValueRow('Street', client['street']),
@@ -842,25 +804,17 @@ class _ClientListPageState extends State<ClientListPage>
                                   _buildKeyValueRow('State', client['state']),
                                   _buildKeyValueRow('Country', client['country']),
                                   _buildKeyValueRow('Zip Code', client['zip_code']),
-                                  
-                                  // Compact separator
                                   const Padding(
-                                    padding: EdgeInsets.symmetric(vertical: 8), // Reduced from 16
+                                    padding: EdgeInsets.symmetric(vertical: 8), 
                                     child: Divider(color: AppColors.cardBorder),
                                   ),
-                                  
-                                  // Contact Information
                                   _buildKeyValueRow('Phone', client['phone']),
                                   _buildKeyValueRow('Mobile', client['mobile']),
                                   _buildKeyValueRow('Email', client['email']),
-                                  
-                                  // Compact separator
                                   const Padding(
-                                    padding: EdgeInsets.symmetric(vertical: 8), // Reduced from 16
+                                    padding: EdgeInsets.symmetric(vertical: 8), 
                                     child: Divider(color: AppColors.cardBorder),
                                   ),
-                                  
-                                  // Business Information
                                   _buildKeyValueRow('Port', client['port']),
                                   _buildKeyValueRow('VAT No', client['vat_no']),
                                   _buildKeyValueRow('State Code', client['state_code']),
@@ -873,11 +827,9 @@ class _ClientListPageState extends State<ClientListPage>
                                     client['rcm_applicable'] == 'Y' ? 'Yes' : 
                                     client['rcm_applicable'] == 'N' ? 'No' : 
                                     client['rcm_applicable']),
-                                  
-                                  // Remarks (if exists)
                                   if (_hasValue(client['remarks'])) ...[
                                     const Padding(
-                                      padding: EdgeInsets.symmetric(vertical: 8), // Reduced from 16
+                                      padding: EdgeInsets.symmetric(vertical: 8),
                                       child: Divider(color: AppColors.cardBorder),
                                     ),
                                     _buildKeyValueRow('Remarks', client['remarks'], multiline: true),
@@ -898,8 +850,6 @@ class _ClientListPageState extends State<ClientListPage>
       },
     );
   }
-
-  // ✅ UPDATED: Key-Value row with reduced bottom padding
   Widget _buildKeyValueRow(
     String key, 
     dynamic value, {
@@ -908,11 +858,10 @@ class _ClientListPageState extends State<ClientListPage>
     final hasValue = _hasValue(value);
     
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8), // Reduced from 12
+      padding: const EdgeInsets.only(bottom: 8), 
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Key
           SizedBox(
             width: 120,
             child: Text(
@@ -924,8 +873,6 @@ class _ClientListPageState extends State<ClientListPage>
               ),
             ),
           ),
-          
-          // Value
           Expanded(
             child: Text(
               hasValue ? value.toString() : '',
@@ -933,9 +880,9 @@ class _ClientListPageState extends State<ClientListPage>
                 fontSize: 14,
                 color: hasValue ? AppColors.textPrimary : Colors.grey,
                 fontWeight: hasValue ? FontWeight.w500 : FontWeight.normal,
-                height: multiline ? 1.3 : 1.1, // Reduced line height
+                height: multiline ? 1.3 : 1.1, 
               ),
-              maxLines: multiline ? null : 2, // Reduced from 3
+              maxLines: multiline ? null : 2, 
               overflow: multiline ? null : TextOverflow.ellipsis,
             ),
           ),
@@ -943,14 +890,10 @@ class _ClientListPageState extends State<ClientListPage>
       ),
     );
   }
-
-  // Helper method to check if value exists and is not empty
   bool _hasValue(dynamic value) {
     return value != null && 
            value.toString().trim().isNotEmpty;
   }
-
-  // Helper method to check if remarks exist (kept for backward compatibility)
   bool _hasRemarks(Map<String, dynamic> client) {
     return _hasValue(client['remarks']);
   }

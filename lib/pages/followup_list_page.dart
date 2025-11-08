@@ -42,8 +42,6 @@ class _FollowupListPageState extends State<FollowupListPage>
     _loadFollowups();
     _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) => _loadFollowups());
   }
-
-  // ✅ FIXED: Updated to use exact Postman date format
   Future<void> _loadFollowups() async {
     if (!mounted) return;
 
@@ -55,16 +53,13 @@ class _FollowupListPageState extends State<FollowupListPage>
     final dataService = Provider.of<DataService>(context, listen: false);
 
     try {
-      // ✅ FIXED: Use exact Postman date format instead of ISO
-      const fromDate = '01-SEP-25';  // Exact format from your Postman
-      const toDate = '31-OCT-25';    // Exact format from your Postman
+      const fromDate = '01-SEP-25';  
+      const toDate = '31-OCT-25';    
 
       debugPrint('=== FOLLOWUP PAGE LOAD ===');
       debugPrint('From Date: $fromDate');
       debugPrint('To Date: $toDate');
       debugPrint('=========================');
-
-      // Get followups using the DataService method (same as DashboardPage)
       final List<Map<String, dynamic>> apiData = await dataService.getFollowups(
         fromDate: fromDate,
         toDate: toDate,
@@ -78,21 +73,17 @@ class _FollowupListPageState extends State<FollowupListPage>
         debugPrint('First item: ${apiData.first}');
       }
       debugPrint('============================');
-
-      // ✅ Keep API structure exactly as received (same as DashboardPage)
       final newFollowups = apiData.map((item) {
         debugPrint('=== PROCESSING API ITEM ===');
         debugPrint('Original item: $item');
-        
-        // ✅ Don't remap keys - use API response structure directly
         final processedItem = {
-          'Client': item['Client'] ?? 'Unknown Client',                    // Keep original API key
+          'Client': item['Client'] ?? 'Unknown Client',                    
           'created on': _formatApiDate(item['created on']?.toString() ?? ''), 
           'description': item['description'] ?? 'No description',
-          'Priority': item['Priority'] ?? 'N/A',                         // Keep original API key
-          'followup date': item['followup date'] ?? '',                   // Keep original API key
-          'followup activity': item['followup activity'] ?? 'No activity', // Keep original API key
-          'followup Action': item['followup Action'] ?? 'No action',      // Keep original API key
+          'Priority': item['Priority'] ?? 'N/A',                         
+          'followup date': item['followup date'] ?? '',                  
+          'followup activity': item['followup activity'] ?? 'No activity', 
+          'followup Action': item['followup Action'] ?? 'No action',     
           'background_color': item['background_color'] ?? '#795548',
         };
         
@@ -141,18 +132,14 @@ class _FollowupListPageState extends State<FollowupListPage>
       }
     }
   }
-
-  // Helper method to format API dates for display
   String _formatApiDate(String apiDate) {
     if (apiDate.isEmpty || apiDate == 'null') return 'N/A';
     
     try {
-      // Handle ISO format from API like "2025-09-29T00:00:00"
       if (apiDate.contains('T')) {
         final date = DateTime.parse(apiDate);
         return DateFormat('dd-MMM-yy HH:mm').format(date);
       }
-      // Handle other formats
       return apiDate;
     } catch (e) {
       debugPrint('Date formatting error for $apiDate: $e');
@@ -160,14 +147,12 @@ class _FollowupListPageState extends State<FollowupListPage>
     }
   }
 
-  // Helper method to format followup date for better display
   String _formatFollowupDate(String followupDate) {
     if (followupDate.isEmpty || followupDate == 'null') return 'Not set';
     
     try {
-      // Handle DD-MMM-YY format from API like "28-SEP-25"
       if (followupDate.contains('-') && followupDate.length <= 10) {
-        return followupDate; // Already in good format
+        return followupDate; 
       }
       return followupDate;
     } catch (e) {
@@ -252,13 +237,10 @@ class _FollowupListPageState extends State<FollowupListPage>
         return Colors.blueGrey;
     }
   }
-
-  // Helper method to determine if followup is overdue
   bool _isOverdue(String followupDate) {
     if (followupDate.isEmpty || followupDate == 'N/A') return false;
     
     try {
-      // Parse DD-MMM-YY format
       final parts = followupDate.split('-');
       if (parts.length == 3) {
         final day = int.parse(parts[0]);
@@ -297,7 +279,7 @@ class _FollowupListPageState extends State<FollowupListPage>
     final padding = width * 0.04;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFE3F2FD), // Pastel Sky Blue background
+      backgroundColor: const Color(0xFFE3F2FD), 
       body: SafeArea(
         child: Column(
           children: [
@@ -353,7 +335,6 @@ class _FollowupListPageState extends State<FollowupListPage>
     );
   }
 
-  // ✅ UPDATED: Title aligned to left corner (exactly like your example)
   Widget _buildTitleSection(double padding) {
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: padding, vertical: 12),
@@ -546,12 +527,11 @@ class _FollowupListPageState extends State<FollowupListPage>
   }
 
   Widget _buildFollowupCard(Map<String, dynamic> item) {
-    // ✅ FIXED: Use original API field names (same as DashboardPage)
-    final priority = getField(item, 'Priority');                    // Fixed: was 'priority'
-    final followupDate = getField(item, 'followup date');          // Fixed: was 'followupDate'
+    final priority = getField(item, 'Priority');                   
+    final followupDate = getField(item, 'followup date');       
     final isHighPriority = priority.toLowerCase() == 'high';
     final isOverdue = _isOverdue(followupDate);
-    final client = getField(item, 'Client');                       // Fixed: was 'client'
+    final client = getField(item, 'Client');                      
     
     return Card(
       color: Colors.white,
@@ -621,12 +601,11 @@ class _FollowupListPageState extends State<FollowupListPage>
             const SizedBox(height: 4),
             _buildInfoRow(Icons.description, 'Description', getField(item, 'description')),
             const SizedBox(height: 4),
-            // ✅ FIXED: Use original API field names
-            _buildInfoRow(Icons.work_outline, 'Activity', getField(item, 'followup activity')),      // Fixed: was 'activity'
+            _buildInfoRow(Icons.work_outline, 'Activity', getField(item, 'followup activity')),      
             const SizedBox(height: 4),
-            _buildInfoRow(Icons.assignment, 'Action', getField(item, 'followup Action')),            // Fixed: was 'action'
+            _buildInfoRow(Icons.assignment, 'Action', getField(item, 'followup Action')),            
             const SizedBox(height: 4),
-            _buildInfoRow(Icons.access_time, 'Created', getField(item, 'created on')),               // Fixed: was 'createdOn'
+            _buildInfoRow(Icons.access_time, 'Created', getField(item, 'created on')),               
             const SizedBox(height: 4),
             Row(
               children: [

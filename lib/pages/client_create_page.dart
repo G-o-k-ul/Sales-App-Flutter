@@ -1,25 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl_phone_field/intl_phone_field.dart';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'package:flutter/foundation.dart';
+import 'dart:async';
 import '../services/data_service.dart';
 
-// Color Constants for consistency
 class AppColors {
   static const Color primary = Color(0xFF1565C0);
   static const Color primaryDark = Color(0xFF0D47A1);
   static const Color secondary = Color(0xFF42A5F5);
   static const Color accent = Color(0xFF64B5F6);
-  static const Color background = Color(0xFFE8F4FD);
+  static const Color background = Color(0xFFE3F2FD);
   static const Color surface = Color(0xFFE1F4FD);
   static const Color cardBorder = Color(0xFFB3E5FC);
-  static const Color textPrimary = Color(0xFF263238);
+  static const Color textPrimary = Color(0xFF212121);
   static const Color textSecondary = Color(0xFF546E7A);
   static const Color error = Color(0xFFE53935);
   static const Color success = Color(0xFF4CAF50);
   static const Color warning = Color(0xFFFF9800);
 }
 
-// Custom formatter to convert text to uppercase
 class UpperCaseTextFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
@@ -31,136 +33,192 @@ class UpperCaseTextFormatter extends TextInputFormatter {
   }
 }
 
-// Country Search Dialog Widget
-class CountrySearchDialog extends StatefulWidget {
-  final Map<String, String> countries;
-  final String? selectedCountry;
-  final Function(String) onCountrySelected;
-
-  const CountrySearchDialog({
-    Key? key,
-    required this.countries,
-    this.selectedCountry,
-    required this.onCountrySelected,
-  }) : super(key: key);
-
-  @override
-  State<CountrySearchDialog> createState() => _CountrySearchDialogState();
-}
-
-class _CountrySearchDialogState extends State<CountrySearchDialog> {
-  final TextEditingController searchController = TextEditingController();
-  List<MapEntry<String, String>> filteredCountries = [];
-
-  @override
-  void initState() {
-    super.initState();
-    filteredCountries = widget.countries.entries.toList();
-    filteredCountries.sort((a, b) => a.value.compareTo(b.value));
+/// Country detection service with better phone code validation
+class CountryDetectionService {
+  static const String _nominatimUrl = 'https://nominatim.openstreetmap.org/search';
+  static const String _restCountriesUrl = 'https://restcountries.com/v3.1';
+  static final Map<String, Map<String, String>> _cache = {};
+  
+  static Future<Map<String, String>?> getCountryInfoFromCity(String cityName) async {
+    if (cityName.trim().isEmpty) return null;
+    
+    final cacheKey = cityName.toLowerCase().trim();
+    if (_cache.containsKey(cacheKey)) {
+      return _cache[cacheKey];
+    }
+    
+    try {
+      final countryName = await _getCountryFromCity(cityName);
+      if (countryName == null) return null;
+      
+      final phoneCode = await _getPhoneCodeFromCountry(countryName);
+      if (phoneCode == null) return null;
+      
+      final countryInfo = {
+        'country': countryName,
+        'phoneCode': phoneCode,
+      };
+      
+      _cache[cacheKey] = countryInfo;
+      return countryInfo;
+      
+    } on TimeoutException catch (e) {
+      return null;
+    } catch (e) {
+      return null;
+    }
   }
-
-  void _filterCountries(String query) {
-    setState(() {
-      if (query.isEmpty) {
-        filteredCountries = widget.countries.entries.toList();
-      } else {
-        filteredCountries = widget.countries.entries
-            .where((entry) =>
-                entry.key.toLowerCase().contains(query.toLowerCase()) ||
-                entry.value.toLowerCase().contains(query.toLowerCase()))
-            .toList();
+  
+  static Future<String?> _getCountryFromCity(String cityName) async {
+    try {
+      final encodedCity = Uri.encodeComponent(cityName);
+      final url = '$_nominatimUrl?q=$encodedCity&format=json&limit=1&addressdetails=1';
+      
+      final response = await http.get(
+        Uri.parse(url),
+        headers: {
+          'Accept': 'application/json',
+          'User-Agent': 'FresaSalesApp/1.0',
+        },
+      ).timeout(const Duration(seconds: 10));
+      
+      if (response.statusCode == 200) {
+        final List<dynamic> data = jsonDecode(response.body);
+        
+        if (data.isNotEmpty && data[0]['address'] != null) {
+          final address = data[0]['address'];
+          final country = address['country']?.toString();
+          
+          if (country != null && country.isNotEmpty) {
+            return country;
+          }
+        }
       }
-      filteredCountries.sort((a, b) => a.value.compareTo(b.value));
-    });
+      
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
+  
+  static Future<String?> _getPhoneCodeFromCountry(String countryName) async {
+    try {
+      final encodedCountry = Uri.encodeComponent(countryName);
+      final url = '$_restCountriesUrl/name/$encodedCountry?fields=idd,cca2';
+      
+      final response = await http.get(
+        Uri.parse(url),
+        headers: {'Accept': 'application/json'},
+      ).timeout(const Duration(seconds: 8));
+      
+      if (response.statusCode == 200) {
+        final List<dynamic> data = jsonDecode(response.body);
+        
+        if (data.isNotEmpty) {
+          final country = data[0];
+          
+          if (country['idd'] != null) {
+            final idd = country['idd'];
+            final root = idd['root']?.toString() ?? '';
+            final suffixes = idd['suffixes'] as List<dynamic>?;
+            
+            if (root.isNotEmpty && suffixes?.isNotEmpty == true) {
+              String cleanRoot = root.replaceFirst('+', '');
+              String suffix = suffixes!.first.toString();
+              String phoneCode = cleanRoot + suffix;
+              
+              if (_isValidPhoneCode(phoneCode)) {
+                return phoneCode;
+              }
+            }
+          }
+          
+          final cca2 = country['cca2']?.toString();
+          if (cca2 != null) {
+            final knownCode = _getKnownPhoneCode(cca2, countryName);
+            if (knownCode != null) {
+              return knownCode;
+            }
+          }
+        }
+      }
+      
+      final fallbackCode = _getCriticalCountryCode(countryName);
+      if (fallbackCode != null) {
+        return fallbackCode;
+      }
+      
+      return null;
+    } catch (e) {
+      return null;
+    }
   }
 
-  @override
-  void dispose() {
-    searchController.dispose();
-    super.dispose();
+  static bool _isValidPhoneCode(String phoneCode) {
+    if (phoneCode.isEmpty || phoneCode.length > 4) return false;
+    if (!RegExp(r'^\d{1,4}$').hasMatch(phoneCode)) return false;
+    
+    final code = int.tryParse(phoneCode);
+    if (code == null || code < 1 || code > 9999) return false;
+    if (code == 246) return false;
+    
+    return true;
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Container(
-        width: MediaQuery.of(context).size.width * 0.9,
-        height: MediaQuery.of(context).size.height * 0.8,
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Select Country',
-                  style: TextStyle(
-                    fontSize: 18, 
-                    fontWeight: FontWeight.bold, 
-                    color: AppColors.textPrimary
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close, color: AppColors.textSecondary),
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: searchController,
-              style: const TextStyle(color: AppColors.textPrimary),
-              decoration: InputDecoration(
-                hintText: 'Search countries...',
-                hintStyle: const TextStyle(color: AppColors.textSecondary),
-                prefixIcon: const Icon(Icons.search, color: AppColors.primary),
-                filled: true,
-                fillColor: Colors.white,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(color: AppColors.cardBorder),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(color: AppColors.cardBorder),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(color: AppColors.primary, width: 2),
-                ),
-              ),
-              onChanged: _filterCountries,
-            ),
-            const SizedBox(height: 16),
-            Expanded(
-              child: ListView.builder(
-                itemCount: filteredCountries.length,
-                itemBuilder: (context, index) {
-                  final entry = filteredCountries[index];
-                  final isSelected = entry.value == widget.selectedCountry;
-                  
-                  return ListTile(
-                    title: Text(
-                      '${entry.key} - ${entry.value}', 
-                      style: const TextStyle(color: AppColors.textPrimary)
-                    ),
-                    trailing: isSelected ? const Icon(Icons.check, color: AppColors.success) : null,
-                    tileColor: isSelected ? AppColors.surface : null,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    onTap: () {
-                      widget.onCountrySelected(entry.value);
-                      Navigator.pop(context);
-                    },
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+  static String? _getKnownPhoneCode(String iso2Code, String countryName) {
+    const Map<String, String> isoToPhone = {
+      'IN': '91',
+      'AE': '971',
+      'SA': '966',
+      'QA': '974',
+      'KW': '965',
+      'BH': '973',
+      'OM': '968',
+      'US': '1',
+      'GB': '44',
+      'CA': '1',
+      'AU': '61',
+      'SG': '65',
+      'MY': '60',
+      'TH': '66',
+      'PH': '63',
+      'ID': '62',
+      'CN': '86',
+      'JP': '81',
+      'KR': '82',
+    };
+    
+    return isoToPhone[iso2Code];
+  }
+
+  static String? _getCriticalCountryCode(String countryName) {
+    const Map<String, String> criticalMappings = {
+      'India': '91',
+      'United Arab Emirates': '971',
+      'Saudi Arabia': '966',
+      'Qatar': '974',
+      'Kuwait': '965',
+      'Bahrain': '973',
+      'Oman': '968',
+      'United States': '1',
+      'United States of America': '1',
+    };
+    
+    return criticalMappings[countryName];
+  }
+  
+  static Future<String?> detectCountryFromBranch(String branchName) async {
+    final info = await getCountryInfoFromCity(branchName);
+    return info?['country'];
+  }
+  
+  static Future<String?> getPhoneCodeFromCity(String cityName) async {
+    final info = await getCountryInfoFromCity(cityName);
+    return info?['phoneCode'];
+  }
+  
+  static void clearCache() {
+    _cache.clear();
   }
 }
 
@@ -176,268 +234,67 @@ class ClientCreatePage extends StatefulWidget {
 class _ClientCreatePageState extends State<ClientCreatePage> {
   final Map<String, TextEditingController> controllers = {};
   final Set<String> errorFields = {};
-  final Map<String, String> fieldErrors = {}; // For specific field errors
+  final Map<String, String> fieldErrors = {}; 
   String fullMobileNumber = "";
   String fullPhoneNumber = "";
-  String recordStatus = "PENDING"; // Default to PENDING and not changeable by user
+  
+  static const String recordStatus = "PENDING";
+  
   bool isLoading = false;
   bool gstRegistered = false;
   bool rcmApplicable = false;
-  String? selectedCountry = "INDIA"; // Default to India
-  String selectedCountryCode = "IN"; // Default country code
+  String? selectedCountryName = "India"; 
+  String selectedCountryCode = "91";
+  
+  String? detectedCountry;
+  String? detectedPhoneCode;
+  bool isDetectingCountry = false;
 
-  // Complete ISO 3166 country list with country codes
-  final Map<String, String> countries = {
-    'AD': 'ANDORRA',
-    'AE': 'UNITED ARAB EMIRATES',
-    'AF': 'AFGHANISTAN',
-    'AG': 'ANTIGUA AND BARBUDA',
-    'AI': 'ANGUILLA',
-    'AL': 'ALBANIA',
-    'AM': 'ARMENIA',
-    'AO': 'ANGOLA',
-    'AQ': 'ANTARCTICA',
-    'AR': 'ARGENTINA',
-    'AS': 'AMERICAN SAMOA',
-    'AT': 'AUSTRIA',
-    'AU': 'AUSTRALIA',
-    'AW': 'ARUBA',
-    'AX': 'ÅLAND ISLANDS',
-    'AZ': 'AZERBAIJAN',
-    'BA': 'BOSNIA AND HERZEGOVINA',
-    'BB': 'BARBADOS',
-    'BD': 'BANGLADESH',
-    'BE': 'BELGIUM',
-    'BF': 'BURKINA FASO',
-    'BG': 'BULGARIA',
-    'BH': 'BAHRAIN',
-    'BI': 'BURUNDI',
-    'BJ': 'BENIN',
-    'BL': 'SAINT BARTHÉLEMY',
-    'BM': 'BERMUDA',
-    'BN': 'BRUNEI DARUSSALAM',
-    'BO': 'BOLIVIA',
-    'BQ': 'BONAIRE, SINT EUSTATIUS AND SABA',
-    'BR': 'BRAZIL',
-    'BS': 'BAHAMAS',
-    'BT': 'BHUTAN',
-    'BV': 'BOUVET ISLAND',
-    'BW': 'BOTSWANA',
-    'BY': 'BELARUS',
-    'BZ': 'BELIZE',
-    'CA': 'CANADA',
-    'CC': 'COCOS (KEELING) ISLANDS',
-    'CD': 'CONGO, DEMOCRATIC REPUBLIC OF THE',
-    'CF': 'CENTRAL AFRICAN REPUBLIC',
-    'CG': 'CONGO',
-    'CH': 'SWITZERLAND',
-    'CI': 'CÔTE D\'IVOIRE',
-    'CK': 'COOK ISLANDS',
-    'CL': 'CHILE',
-    'CM': 'CAMEROON',
-    'CN': 'CHINA',
-    'CO': 'COLOMBIA',
-    'CR': 'COSTA RICA',
-    'CU': 'CUBA',
-    'CV': 'CAPE VERDE',
-    'CW': 'CURAÇAO',
-    'CX': 'CHRISTMAS ISLAND',
-    'CY': 'CYPRUS',
-    'CZ': 'CZECHIA',
-    'DE': 'GERMANY',
-    'DJ': 'DJIBOUTI',
-    'DK': 'DENMARK',
-    'DM': 'DOMINICA',
-    'DO': 'DOMINICAN REPUBLIC',
-    'DZ': 'ALGERIA',
-    'EC': 'ECUADOR',
-    'EE': 'ESTONIA',
-    'EG': 'EGYPT',
-    'EH': 'WESTERN SAHARA',
-    'ER': 'ERITREA',
-    'ES': 'SPAIN',
-    'ET': 'ETHIOPIA',
-    'FI': 'FINLAND',
-    'FJ': 'FIJI',
-    'FK': 'FALKLAND ISLANDS (MALVINAS)',
-    'FM': 'MICRONESIA, FEDERATED STATES OF',
-    'FO': 'FAROE ISLANDS',
-    'FR': 'FRANCE',
-    'GA': 'GABON',
-    'GB': 'UNITED KINGDOM',
-    'GD': 'GRENADA',
-    'GE': 'GEORGIA',
-    'GF': 'FRENCH GUIANA',
-    'GG': 'GUERNSEY',
-    'GH': 'GHANA',
-    'GI': 'GIBRALTAR',
-    'GL': 'GREENLAND',
-    'GM': 'GAMBIA',
-    'GN': 'GUINEA',
-    'GP': 'GUADELOUPE',
-    'GQ': 'EQUATORIAL GUINEA',
-    'GR': 'GREECE',
-    'GS': 'SOUTH GEORGIA AND THE SOUTH SANDWICH ISLANDS',
-    'GT': 'GUATEMALA',
-    'GU': 'GUAM',
-    'GW': 'GUINEA-BISSAU',
-    'GY': 'GUYANA',
-    'HK': 'HONG KONG',
-    'HM': 'HEARD ISLAND AND MCDONALD ISLANDS',
-    'HN': 'HONDURAS',
-    'HR': 'CROATIA',
-    'HT': 'HAITI',
-    'HU': 'HUNGARY',
-    'ID': 'INDONESIA',
-    'IE': 'IRELAND',
-    'IL': 'ISRAEL',
-    'IM': 'ISLE OF MAN',
-    'IN': 'INDIA',
-    'IO': 'BRITISH INDIAN OCEAN TERRITORY',
-    'IQ': 'IRAQ',
-    'IR': 'IRAN, ISLAMIC REPUBLIC OF',
-    'IS': 'ICELAND',
-    'IT': 'ITALY',
-    'JE': 'JERSEY',
-    'JM': 'JAMAICA',
-    'JO': 'JORDAN',
-    'JP': 'JAPAN',
-    'KE': 'KENYA',
-    'KG': 'KYRGYZSTAN',
-    'KH': 'CAMBODIA',
-    'KI': 'KIRIBATI',
-    'KM': 'COMOROS',
-    'KN': 'SAINT KITTS AND NEVIS',
-    'KP': 'KOREA, DEMOCRATIC PEOPLE\'S REPUBLIC OF',
-    'KR': 'KOREA, REPUBLIC OF',
-    'KW': 'KUWAIT',
-    'KY': 'CAYMAN ISLANDS',
-    'KZ': 'KAZAKHSTAN',
-    'LA': 'LAO PEOPLE\'S DEMOCRATIC REPUBLIC',
-    'LB': 'LEBANON',
-    'LC': 'SAINT LUCIA',
-    'LI': 'LIECHTENSTEIN',
-    'LK': 'SRI LANKA',
-    'LR': 'LIBERIA',
-    'LS': 'LESOTHO',
-    'LT': 'LITHUANIA',
-    'LU': 'LUXEMBOURG',
-    'LV': 'LATVIA',
-    'LY': 'LIBYA',
-    'MA': 'MOROCCO',
-    'MC': 'MONACO',
-    'MD': 'MOLDOVA, REPUBLIC OF',
-    'ME': 'MONTENEGRO',
-    'MF': 'SAINT MARTIN (FRENCH PART)',
-    'MG': 'MADAGASCAR',
-    'MH': 'MARSHALL ISLANDS',
-    'MK': 'NORTH MACEDONIA',
-    'ML': 'MALI',
-    'MM': 'MYANMAR',
-    'MN': 'MONGOLIA',
-    'MO': 'MACAO',
-    'MP': 'NORTHERN MARIANA ISLANDS',
-    'MQ': 'MARTINIQUE',
-    'MR': 'MAURITANIA',
-    'MS': 'MONTSERRAT',
-    'MT': 'MALTA',
-    'MU': 'MAURITIUS',
-    'MV': 'MALDIVES',
-    'MW': 'MALAWI',
-    'MX': 'MEXICO',
-    'MY': 'MALAYSIA',
-    'MZ': 'MOZAMBIQUE',
-    'NA': 'NAMIBIA',
-    'NC': 'NEW CALEDONIA',
-    'NE': 'NIGER',
-    'NF': 'NORFOLK ISLAND',
-    'NG': 'NIGERIA',
-    'NI': 'NICARAGUA',
-    'NL': 'NETHERLANDS',
-    'NO': 'NORWAY',
-    'NP': 'NEPAL',
-    'NR': 'NAURU',
-    'NU': 'NIUE',
-    'NZ': 'NEW ZEALAND',
-    'OM': 'OMAN',
-    'PA': 'PANAMA',
-    'PE': 'PERU',
-    'PF': 'FRENCH POLYNESIA',
-    'PG': 'PAPUA NEW GUINEA',
-    'PH': 'PHILIPPINES',
-    'PK': 'PAKISTAN',
-    'PL': 'POLAND',
-    'PM': 'SAINT PIERRE AND MIQUELON',
-    'PN': 'PITCAIRN',
-    'PR': 'PUERTO RICO',
-    'PS': 'PALESTINE, STATE OF',
-    'PT': 'PORTUGAL',
-    'PW': 'PALAU',
-    'PY': 'PARAGUAY',
-    'QA': 'QATAR',
-    'RE': 'RÉUNION',
-    'RO': 'ROMANIA',
-    'RS': 'SERBIA',
-    'RU': 'RUSSIAN FEDERATION',
-    'RW': 'RWANDA',
-    'SA': 'SAUDI ARABIA',
-    'SB': 'SOLOMON ISLANDS',
-    'SC': 'SEYCHELLES',
-    'SD': 'SUDAN',
-    'SE': 'SWEDEN',
-    'SG': 'SINGAPORE',
-    'SH': 'SAINT HELENA, ASCENSION AND TRISTAN DA CUNHA',
-    'SI': 'SLOVENIA',
-    'SJ': 'SVALBARD AND JAN MAYEN',
-    'SK': 'SLOVAKIA',
-    'SL': 'SIERRA LEONE',
-    'SM': 'SAN MARINO',
-    'SN': 'SENEGAL',
-    'SO': 'SOMALIA',
-    'SR': 'SURINAME',
-    'SS': 'SOUTH SUDAN',
-    'ST': 'SAO TOME AND PRINCIPE',
-    'SV': 'EL SALVADOR',
-    'SX': 'SINT MAARTEN (DUTCH PART)',
-    'SY': 'SYRIAN ARAB REPUBLIC',
-    'SZ': 'ESWATINI',
-    'TC': 'TURKS AND CAICOS ISLANDS',
-    'TD': 'CHAD',
-    'TF': 'FRENCH SOUTHERN TERRITORIES',
-    'TG': 'TOGO',
-    'TH': 'THAILAND',
-    'TJ': 'TAJIKISTAN',
-    'TK': 'TOKELAU',
-    'TL': 'TIMOR-LESTE',
-    'TM': 'TURKMENISTAN',
-    'TN': 'TUNISIA',
-    'TO': 'TONGA',
-    'TR': 'TURKEY',
-    'TT': 'TRINIDAD AND TOBAGO',
-    'TV': 'TUVALU',
-    'TW': 'TAIWAN, PROVINCE OF CHINA',
-    'TZ': 'TANZANIA, UNITED REPUBLIC OF',
-    'UA': 'UKRAINE',
-    'UG': 'UGANDA',
-    'UM': 'UNITED STATES MINOR OUTLYING ISLANDS',
-    'US': 'UNITED STATES',
-    'UY': 'URUGUAY',
-    'UZ': 'UZBEKISTAN',
-    'VA': 'HOLY SEE (VATICAN CITY STATE)',
-    'VC': 'SAINT VINCENT AND THE GRENADINES',
-    'VE': 'VENEZUELA, BOLIVARIAN REPUBLIC OF',
-    'VG': 'VIRGIN ISLANDS, BRITISH',
-    'VI': 'VIRGIN ISLANDS, U.S.',
-    'VN': 'VIET NAM',
-    'VU': 'VANUATU',
-    'WF': 'WALLIS AND FUTUNA',
-    'WS': 'SAMOA',
-    'YE': 'YEMEN',
-    'YT': 'MAYOTTE',
-    'ZA': 'SOUTH AFRICA',
-    'ZM': 'ZAMBIA',
-    'ZW': 'ZIMBABWE',
-  };
+  final Map<String, String> countryToCodeMapping = {};
+
+  String _getIsoCodeForIntlField(String countryName) {
+    const Map<String, String> countryToIsoMapping = {
+      'India': 'IN',
+      'United Arab Emirates': 'AE',
+      'United States': 'US', 
+      'United States of America': 'US',
+      'Saudi Arabia': 'SA',
+      'Qatar': 'QA',
+      'Kuwait': 'KW',
+      'Bahrain': 'BH',
+      'Oman': 'OM',
+      'Singapore': 'SG',
+      'Malaysia': 'MY',
+      'Thailand': 'TH',
+      'Philippines': 'PH',
+      'Indonesia': 'ID',
+      'United Kingdom': 'GB',
+      'Canada': 'CA',
+      'Australia': 'AU',
+      'Germany': 'DE',
+      'France': 'FR',
+      'China': 'CN',
+      'Japan': 'JP',
+      'South Korea': 'KR',
+      'Pakistan': 'PK',
+      'Bangladesh': 'BD',
+      'Sri Lanka': 'LK',
+      'Nepal': 'NP',
+      'Myanmar': 'MM',
+      'Vietnam': 'VN',
+      'Egypt': 'EG',
+      'Turkey': 'TR',
+      'Brazil': 'BR',
+      'Mexico': 'MX',
+      'Argentina': 'AR',
+      'South Africa': 'ZA',
+      'Nigeria': 'NG',
+      'Kenya': 'KE',
+      'Morocco': 'MA',
+    };
+    
+    return countryToIsoMapping[countryName] ?? 'IN';
+  }
 
   final Map<String, dynamic> clientBodyTemplate = {
     "Client_Name": "",
@@ -458,8 +315,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
     "State_Code": "",
     "Remarks": ""
   };
-
-  // Map for field labels with proper text formatting
+  
   final Map<String, String> fieldLabels = {
     'Client_Name': 'Client Name',
     'Contact_Person': 'Contact Person',
@@ -481,44 +337,151 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
     'GSTIN': 'GSTIN',
   };
 
-  // Global keys for phone fields to reset them when country changes
-  final GlobalKey<FormFieldState> mobileFieldKey = GlobalKey<FormFieldState>();
-  final GlobalKey<FormFieldState> phoneFieldKey = GlobalKey<FormFieldState>();
-
   @override
   void initState() {
     super.initState();
     for (var key in clientBodyTemplate.keys) {
       controllers[key] = TextEditingController();
     }
+    _initializeDefaultCountry();
+  }
+
+  void _initializeDefaultCountry() async {
+    setState(() {
+      isDetectingCountry = true;
+    });
     
-    // Set default country
-    controllers["Country"]!.text = selectedCountry ?? "";
+    final countryInfo = await getDefaultCountryInfoForClient();
     
-    // Set initial country code based on selected country
-    selectedCountryCode = _getCountryCodeFromCountryName(selectedCountry ?? "INDIA");
+    setState(() {
+      if (countryInfo != null && _isValidCountryInfo(countryInfo)) {
+        detectedCountry = countryInfo['country'];
+        detectedPhoneCode = countryInfo['phoneCode'];
+        selectedCountryName = countryInfo['country'];
+        selectedCountryCode = countryInfo['phoneCode']!;
+        
+        if (detectedCountry != null && detectedPhoneCode != null) {
+          countryToCodeMapping[detectedCountry!] = detectedPhoneCode!;
+        }
+      } else {
+        selectedCountryName = "India";
+        selectedCountryCode = "91";
+        countryToCodeMapping["India"] = "91";
+      }
+      
+      controllers["Country"]!.text = selectedCountryCode;
+      isDetectingCountry = false;
+    });
+  }
+
+  bool _isValidCountryInfo(Map<String, String>? countryInfo) {
+    if (countryInfo == null) return false;
     
-    // Debug print
-    debugPrint('Initial selected country: $selectedCountry');
-    debugPrint('Initial country code: $selectedCountryCode');
-    debugPrint('Default record status: $recordStatus');
-    debugPrint('Sales Person ID available: ${widget.dataService.empSalespersonId}');
+    final country = countryInfo['country'];
+    final phoneCode = countryInfo['phoneCode'];
+    
+    if (country == null || country.trim().isEmpty) return false;
+    if (phoneCode == null || phoneCode.trim().isEmpty) return false;
+    
+    if (!RegExp(r'^\d{1,4}$').hasMatch(phoneCode)) return false;
+    
+    return true;
+  }
+
+  Future<Map<String, String>?> getDefaultCountryInfoForClient() async {
+    String? branchName = widget.dataService.branchName;
+    
+    String? branchCountry = widget.dataService.branchCountry;
+    String? userCountry = widget.dataService.userCountry;
+    String? empCountry = widget.dataService.empCountry;
+    
+    if (branchCountry != null && branchCountry.isNotEmpty) {
+      final phoneCode = await CountryDetectionService._getPhoneCodeFromCountry(branchCountry);
+      if (phoneCode != null) {
+        return {'country': branchCountry, 'phoneCode': phoneCode};
+      }
+    }
+    
+    if (userCountry != null && userCountry.isNotEmpty) {
+      final phoneCode = await CountryDetectionService._getPhoneCodeFromCountry(userCountry);
+      if (phoneCode != null) {
+        return {'country': userCountry, 'phoneCode': phoneCode};
+      }
+    }
+    
+    if (empCountry != null && empCountry.isNotEmpty) {
+      final phoneCode = await CountryDetectionService._getPhoneCodeFromCountry(empCountry);
+      if (phoneCode != null) {
+        return {'country': empCountry, 'phoneCode': phoneCode};
+      }
+    }
+    
+    if (branchName != null && branchName.isNotEmpty) {
+      final countryInfo = await CountryDetectionService.getCountryInfoFromCity(branchName);
+      if (countryInfo != null) {
+        return countryInfo;
+      }
+    }
+    
+    String fallbackCountry = _getFallbackCountry();
+    final phoneCode = await CountryDetectionService._getPhoneCodeFromCountry(fallbackCountry);
+    
+    return {
+      'country': fallbackCountry,
+      'phoneCode': phoneCode ?? '91',
+    };
+  }
+
+  String _getFallbackCountry() {
+    String? userName = widget.dataService.userName;
+    String? companyName = widget.dataService.companyName;
+    
+    if (userName != null) {
+      final userLower = userName.toLowerCase();
+      if (userLower.contains('.ae') || userLower.contains('uae')) {
+        return 'United Arab Emirates';
+      } else if (userLower.contains('.sa') || userLower.contains('saudi')) {
+        return 'Saudi Arabia';
+      } else if (userLower.contains('.qa') || userLower.contains('qatar')) {
+        return 'Qatar';
+      }
+    }
+    
+    if (companyName != null) {
+      final companyLower = companyName.toLowerCase();
+      if (companyLower.contains('llc') || companyLower.contains('emirates')) {
+        return 'United Arab Emirates';
+      }
+    }
+    
+    return 'India';
+  }
+
+  void _handleCountrySelection(String newCountryName) {
+    final phoneCode = countryToCodeMapping[newCountryName] ?? '91';
+    
+    setState(() {
+      selectedCountryName = newCountryName;
+      selectedCountryCode = phoneCode;
+      
+      controllers["Country"]!.text = phoneCode;
+      
+      fullMobileNumber = "";
+      fullPhoneNumber = "";
+      
+      errorFields.remove("Country");
+      fieldErrors.remove("Country");
+      errorFields.remove("Mobile");
+      errorFields.remove("Phone");
+      fieldErrors.remove("Mobile");
+      fieldErrors.remove("Phone");
+    });
   }
 
   @override
   void dispose() {
     for (var c in controllers.values) c.dispose();
     super.dispose();
-  }
-
-  // Helper method to get country code from country name
-  String _getCountryCodeFromCountryName(String countryName) {
-    for (var entry in countries.entries) {
-      if (entry.value == countryName) {
-        return entry.key;
-      }
-    }
-    return 'IN'; // Default to India if not found
   }
 
   void _clearErrors() {
@@ -535,47 +498,96 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
     });
   }
 
-  // Show searchable country dialog
-  void _showCountrySearchDialog() {
-    showDialog(
-      context: context,
-      builder: (context) => CountrySearchDialog(
-        countries: countries,
-        selectedCountry: selectedCountry,
-        onCountrySelected: (country) {
-          debugPrint('Country selected from dialog: $country');
-          setState(() {
-            selectedCountry = country;
-            controllers["Country"]!.text = country;
-            
-            // Update country code for phone fields
-            selectedCountryCode = _getCountryCodeFromCountryName(country);
-            debugPrint('Updated country code to: $selectedCountryCode');
-            
-            // Reset phone numbers when country changes
-            fullMobileNumber = "";
-            fullPhoneNumber = "";
-            
-            if (errorFields.contains("Country")) {
-              errorFields.remove("Country");
-              fieldErrors.remove("Country");
-            }
-          });
-        },
-      ),
-    );
-  }
-
-  // Check for duplicate client before API call
   Future<bool> _isDuplicateClient(String clientName) async {
     try {
       final clients = await widget.dataService.getClients();
       return clients.any((client) => 
-        (client['Client'] ?? '').toString().toLowerCase() == clientName.toLowerCase());
+        (client['Client'] ?? client['Client_Name'] ?? '').toString().toLowerCase() == clientName.toLowerCase());
     } catch (e) {
-      debugPrint('Error checking duplicate: $e');
       return false;
     }
+  }
+
+  Widget _buildToggleSwitch({
+    required String label,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+    bool isMandatory = false,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          RichText(
+            text: TextSpan(
+              text: label,
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                color: AppColors.textPrimary,
+                fontSize: 12,
+              ),
+              children: isMandatory
+                  ? const [TextSpan(text: ' *', style: TextStyle(color: AppColors.error))]
+                  : [],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                value ? 'YES' : 'NO',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: value ? AppColors.success : AppColors.textSecondary,
+                ),
+              ),
+              GestureDetector(
+                onTap: () => onChanged(!value),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  width: 50,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(20),
+                    color: value ? AppColors.success : Colors.grey.shade300,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.2),
+                        blurRadius: 4,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: AnimatedAlign(
+                    duration: const Duration(milliseconds: 200),
+                    alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+                    child: Container(
+                      width: 24,
+                      height: 24,
+                      margin: const EdgeInsets.all(2),
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black26,
+                            blurRadius: 3,
+                            offset: Offset(0, 1),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _createClient() async {
@@ -591,7 +603,6 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
       "Mobile": "Mobile",
     };
 
-    // Check mandatory fields
     bool hasValidationErrors = false;
     for (var entry in mandatoryFields.entries) {
       if (entry.value == "Mobile") {
@@ -605,7 +616,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
           hasValidationErrors = true;
         }
       } else if (entry.value == "Country") {
-        if (selectedCountry == null || selectedCountry!.trim().isEmpty) {
+        if (selectedCountryCode.trim().isEmpty) {
           _setFieldError(entry.value, "Country is required");
           hasValidationErrors = true;
         }
@@ -614,8 +625,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
         hasValidationErrors = true;
       }
     }
-
-    // Validate email format
+    
     if (controllers["Email"]?.text.trim().isNotEmpty ?? false) {
       String email = controllers["Email"]!.text.trim();
       bool emailValid = RegExp(r"^[a-zA-Z0-9.a-zA-Z0-9.!#$%&'*+-/=?^_`{|}~]+@[a-zA-Z0-9]+\.[a-zA-Z]+").hasMatch(email);
@@ -624,18 +634,22 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
         hasValidationErrors = true;
       }
     }
+    
+    if (gstRegistered && (controllers["GSTIN"]?.text.trim().isEmpty ?? true)) {
+      _setFieldError("GSTIN", "GSTIN is required when GST Registered is enabled");
+      hasValidationErrors = true;
+    }
 
     if (hasValidationErrors) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please fill the mandatory fields'),
+          content: Text('Please fill all mandatory fields correctly'),
           backgroundColor: AppColors.error,
         ),
       );
       return;
     }
 
-    // Validate that we have a sales person ID
     if (widget.dataService.empSalespersonId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -647,8 +661,6 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
     }
 
     setState(() => isLoading = true);
-
-    // Check for duplicate client locally first
     String clientName = controllers["Client_Name"]!.text.trim();
     bool isDuplicate = await _isDuplicateClient(clientName);
     
@@ -665,17 +677,6 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
       return;
     }
 
-    // Debug: Log selected country before creating payload
-    debugPrint('Selected country before payload: $selectedCountry');
-    debugPrint('Country controller text: ${controllers["Country"]!.text}');
-
-    // Create payload - ENSURE country is not null or empty
-    final String countryValue = selectedCountry?.trim() ?? "INDIA";
-    if (countryValue.isEmpty) {
-      debugPrint('WARNING: Country value is empty, setting to INDIA');
-    }
-
-    // Parse sales person ID - TEMPORARY FIX for backend issue
     final int salesPersonId = int.tryParse(widget.dataService.empSalespersonId) ?? 0;
     if (salesPersonId == 0) {
       setState(() => isLoading = false);
@@ -687,11 +688,13 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
       );
       return;
     }
-
+    
+    final String finalCountryCode = selectedCountryCode;
+    
     final payload = {
       "Client_Name": controllers["Client_Name"]!.text.trim().toUpperCase(),
-      "Record_Status": recordStatus, // Always PENDING - not user selectable
-      "Sales_Person_id": salesPersonId, // TEMPORARY FIX: Include in payload directly
+      "Record_Status": recordStatus,
+      "Sales_Person_id": salesPersonId, 
       "Contact_Person": controllers["Contact_Person"]!.text.trim().toUpperCase(),
       "Door_No": controllers["Door_No"]!.text.trim().toUpperCase(),
       "Building_Name": controllers["Building_Name"]!.text.trim().toUpperCase(),
@@ -699,7 +702,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
       "Area": controllers["Area"]!.text.trim().toUpperCase(),
       "City": controllers["City"]!.text.trim(),
       "State": controllers["State"]!.text.trim(),
-      "Country": countryValue,
+      "Country": finalCountryCode,
       "Zip_Code": controllers["Zip_Code"]!.text.trim(),
       "Phone": fullPhoneNumber.trim(),
       "Email": controllers["Email"]!.text.trim().toLowerCase(),
@@ -711,130 +714,50 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
       "RCM_Applicable": rcmApplicable ? "Y" : "N",
       "Remarks": controllers["Remarks"]!.text.trim().toUpperCase(),
     };
-
+    
     if (gstRegistered && (controllers["GSTIN"]?.text.trim().isNotEmpty ?? false)) {
       payload["GSTIN"] = controllers["GSTIN"]!.text.trim().toUpperCase();
     }
 
-    // Debug: Log the complete payload
-    debugPrint('=== CLIENT CREATE PAYLOAD ===');
-    debugPrint('Record_Status: ${payload["Record_Status"]} (Auto-set to PENDING)');
-    debugPrint('Sales_Person_id: ${payload["Sales_Person_id"]} (TEMPORARY FIX: Included in payload)');
-    debugPrint('Available session data: empSalespersonId=${widget.dataService.empSalespersonId}');
-    debugPrint('Country field: ${payload["Country"]}');
-    debugPrint('City field: ${payload["City"]}');
-    debugPrint('Full payload: $payload');
-    debugPrint('NOTE: This is a temporary fix. Backend should read from headers instead.');
-    debugPrint('=============================');
-
-    // Remove empty values but KEEP important fields
-    payload.removeWhere((key, value) => 
-      value == null || 
-      (value is String && value.trim().isEmpty && key != "Country" && key != "Record_Status") ||
-      (value is int && value == 0 && key != "Sales_Person_id") // Don't remove Sales_Person_id even if 0
-    );
-
-    // Final check to ensure required fields are in payload
-    if (!payload.containsKey("Country") || payload["Country"] == null) {
-      payload["Country"] = "INDIA"; // Fallback
-      debugPrint('FALLBACK: Added Country to payload');
-    }
-    if (!payload.containsKey("Record_Status") || payload["Record_Status"] == null) {
-      payload["Record_Status"] = "PENDING"; // Ensure PENDING status
-      debugPrint('FALLBACK: Added Record_Status to payload');
-    }
-    if (!payload.containsKey("Sales_Person_id") || payload["Sales_Person_id"] == null) {
-      payload["Sales_Person_id"] = salesPersonId; // Ensure Sales_Person_id is present
-      debugPrint('FALLBACK: Added Sales_Person_id to payload');
-    }
-
     try {
-      debugPrint('Sending payload to API with Sales_Person_id included (temporary fix)...');
       final result = await widget.dataService.createClient(payload);
       setState(() => isLoading = false);
 
-      debugPrint('=== API RESPONSE ===');
-      debugPrint('Create client result: $result');
-      debugPrint('==================');
-
       if (result['success'] == true) {
-        // Success case
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(result['message'] ?? 'Client created successfully with PENDING status'),
+            content: Text(result['message'] ?? 'Client created successfully'),
             backgroundColor: AppColors.success,
             duration: const Duration(seconds: 2),
           ),
         );
-        
-        // Return data to previous page
         Navigator.pop(context, {
           'success': true,
           'Client': controllers["Client_Name"]!.text.trim().toUpperCase(),
+          'Client_Name': controllers["Client_Name"]!.text.trim().toUpperCase(),
           'Contact': controllers["Contact_Person"]!.text.trim().toUpperCase(),
+          'Contact_Person': controllers["Contact_Person"]!.text.trim().toUpperCase(),
           'city': controllers["City"]!.text.trim(),
           'City': controllers["City"]!.text.trim(),
-          'Country': countryValue,
-          'country': countryValue,
-          'RefID': 'TEMP-${DateTime.now().millisecondsSinceEpoch}',
+          'Country': selectedCountryName,
+          'country': selectedCountryName,
+          'CountryCode': finalCountryCode,
+          'CountryPhoneCode': finalCountryCode,
+          'RefID': result['data']?['RefID'] ?? result['data']?['Ref_id'] ?? 'TEMP-${DateTime.now().millisecondsSinceEpoch}',
           'Mobile': fullMobileNumber.trim(),
-          'Status': recordStatus,
+          'Phone': fullPhoneNumber.trim(),
+          'Email': controllers["Email"]!.text.trim().toLowerCase(),
+          'Status': recordStatus, 
+          'Record_Status': recordStatus,
+          'detected_from_branch': (detectedCountry != null),
+          'api_detected_country': detectedCountry,
+          'api_detected_phone_code': detectedPhoneCode,
         });
       } else {
-        // Error case
-        String message = result['message'] ?? 'Failed to create client';
-        Color backgroundColor = AppColors.error;
-
-        if (result['type'] == 'duplicate') {
-          message = 'This client already exists in the system';
-          backgroundColor = AppColors.warning;
-          _setFieldError("Client_Name", "This client already exists");
-        } else if (result['type'] == 'validation') {
-          // Handle field-specific validation errors
-          if (result['errors'] is Map) {
-            Map<String, dynamic> errors = result['errors'];
-            errors.forEach((field, error) {
-              String fieldKey = _mapFieldName(field);
-              if (fieldKey.isNotEmpty) {
-                _setFieldError(fieldKey, error.toString());
-              }
-            });
-            message = 'Please fix the validation errors below';
-          }
-        } else if (result['type'] == 'session_error' || result['type'] == 'backend_error') {
-          message = result['message'] ?? 'Backend configuration error. Please contact system administrator.';
-          backgroundColor = AppColors.error;
-          // For backend errors, suggest logout/login
-          if (result['message']?.contains('logout') == true) {
-            // Show logout option
-            _showBackendErrorDialog();
-            return;
-          }
-        } else if (result['type'] == 'auth_error') {
-          message = 'Session expired. Please login again.';
-          backgroundColor = AppColors.error;
-          Navigator.pushReplacementNamed(context, '/login');
-          return;
-        } else if (result['type'] == 'timeout') {
-          message = 'Request timeout. Please check your connection and try again.';
-          backgroundColor = AppColors.warning;
-        } else if (result['type'] == 'network') {
-          message = 'Network connection error. Please check your internet connection.';
-          backgroundColor = AppColors.error;
-        }
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(message),
-            backgroundColor: backgroundColor,
-            duration: const Duration(seconds: 4),
-          ),
-        );
+        _handleCreateClientError(result);
       }
     } catch (e) {
       setState(() => isLoading = false);
-      
-      debugPrint('Exception during client creation: $e');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Network error: ${e.toString()}'),
@@ -845,13 +768,69 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
     }
   }
 
-  // Show dialog for backend errors that might require logout/login
+  void _handleCreateClientError(Map<String, dynamic> result) {
+    String message = result['message'] ?? 'Failed to create client';
+    Color backgroundColor = AppColors.error;
+
+    if (result['type'] == 'duplicate') {
+      message = 'This client already exists in the system';
+      backgroundColor = AppColors.warning;
+      _setFieldError("Client_Name", "This client already exists");
+    } else if (result['type'] == 'validation') {
+      if (result['errors'] is Map) {
+        Map<String, dynamic> errors = result['errors'];
+        errors.forEach((field, error) {
+          String fieldKey = _mapFieldName(field);
+          if (fieldKey.isNotEmpty) {
+            _setFieldError(fieldKey, error.toString());
+          }
+        });
+        message = 'Please fix the validation errors below';
+      }
+    } else if (result['type'] == 'session_error' || result['type'] == 'backend_error') {
+      message = result['message'] ?? 'Backend configuration error. Please contact system administrator.';
+      backgroundColor = AppColors.error;
+      if (result['message']?.contains('logout') == true) {
+        _showBackendErrorDialog();
+        return;
+      }
+    } else if (result['type'] == 'auth_error') {
+      message = 'Session expired. Please login again.';
+      backgroundColor = AppColors.error;
+      Future.delayed(const Duration(seconds: 1), () {
+        if (mounted) Navigator.pushReplacementNamed(context, '/login');
+      });
+      return;
+    } else if (result['type'] == 'timeout') {
+      message = 'Request timeout. Please check your connection and try again.';
+      backgroundColor = AppColors.warning;
+    } else if (result['type'] == 'network') {
+      message = 'Network connection error. Please check your internet connection.';
+      backgroundColor = AppColors.error;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: backgroundColor,
+        duration: const Duration(seconds: 4),
+      ),
+    );
+  }
+
   void _showBackendErrorDialog() {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.error_outline, color: AppColors.error),
+            SizedBox(width: 8),
+            Text('Backend Error', style: TextStyle(color: AppColors.error)),
+          ],
+        ),
         content: const Text(
           'Backend configuration error. Please try logging out and logging back in.', 
           style: TextStyle(color: AppColors.textPrimary, fontSize: 16)
@@ -863,7 +842,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
           ),
           ElevatedButton(
             onPressed: () async {
-              Navigator.pop(context); // Close dialog
+              Navigator.pop(context); 
               await widget.dataService.clearSession();
               if (mounted) Navigator.pushReplacementNamed(context, '/login');
             },
@@ -879,13 +858,19 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
     );
   }
 
-  // Logout function similar to outstandings list page
   void _logout(BuildContext context) {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.logout, color: AppColors.textSecondary),
+            SizedBox(width: 8),
+            Text('Logout', style: TextStyle(color: AppColors.textPrimary)),
+          ],
+        ),
         content: const Text(
           'Are you sure you want to logout?', 
           style: TextStyle(color: AppColors.textPrimary, fontSize: 16)
@@ -918,7 +903,6 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
     );
   }
 
-  // Map server field names to local field names
   String _mapFieldName(String serverField) {
     Map<String, String> fieldMapping = {
       'client_name': 'Client_Name',
@@ -938,36 +922,36 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
     return fieldMapping[serverField.toLowerCase()] ?? '';
   }
 
-  // Updated InputDecoration with curved edges like call entry
   InputDecoration _inputDecoration({
     required bool isError,
     String? label,
     String? errorText,
     Widget? suffixIcon,
+    bool isDropdown = false,
   }) {
     return InputDecoration(
       labelText: label,
       labelStyle: TextStyle(
-        color: isError ? AppColors.error : AppColors.textSecondary,
+        color: isError ? AppColors.error : const Color(0xFF757575),
         fontSize: 12
       ),
       filled: true,
       fillColor: Colors.white,
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(8),
-        borderSide: BorderSide(color: AppColors.textSecondary),
+        borderSide: const BorderSide(color: Color(0xFF757575)),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(8),
         borderSide: BorderSide(
-          color: isError ? AppColors.error : AppColors.textSecondary,
-          width: isError ? 1.5 : 1
+          color: isError ? AppColors.error : const Color(0xFF757575), 
+          width: isError ? 1.5 : 1,
         ),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(8),
         borderSide: BorderSide(
-          color: isError ? AppColors.error : AppColors.primary,
+          color: isError ? AppColors.error : Colors.blue[900]!, 
           width: 1.5
         ),
       ),
@@ -979,7 +963,10 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
         borderRadius: BorderRadius.circular(8),
         borderSide: const BorderSide(color: AppColors.error, width: 2),
       ),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: 12, 
+        vertical: isDropdown ? 8 : 10
+      ),
       errorText: errorText,
       errorStyle: const TextStyle(color: AppColors.error, fontSize: 11),
       suffixIcon: suffixIcon,
@@ -998,7 +985,6 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
       "Mobile"
     };
 
-    // Fields that should NOT be capitalized - preserve proper case
     final Set<String> noCapsFields = {"Email", "Zip_Code", "City", "State", "Country"};
 
     Widget buildLabel(String label, bool isMandatory) {
@@ -1007,7 +993,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
           text: label,
           style: TextStyle(
             fontWeight: FontWeight.bold,
-            color: errorFields.contains(key) ? AppColors.error : AppColors.textPrimary,
+            color: errorFields.contains(key) ? AppColors.error : const Color(0xFF212121), 
             fontSize: 12,
           ),
           children: isMandatory
@@ -1020,82 +1006,113 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
     bool hasError = errorFields.contains(key);
     String? errorText = fieldErrors[key];
 
-    // Country field with search functionality
     if (key == "Country") {
+      List<String> availableCountries = [];
+      
+      if (countryToCodeMapping.isNotEmpty) {
+        availableCountries = countryToCodeMapping.keys.toList()..sort();
+      } else {
+        availableCountries = [selectedCountryName ?? 'India'];
+      }
+      
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.symmetric(vertical: 6),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             buildLabel(fieldLabels[key]!, mandatoryFields.contains(key)),
-            const SizedBox(height: 3),
-            GestureDetector(
-              onTap: _showCountrySearchDialog,
-              child: Container(
-                decoration: BoxDecoration(
-                  border: Border.all(
-                    color: hasError ? AppColors.error : AppColors.textSecondary,
-                    width: hasError ? 1.5 : 1,
-                  ),
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          selectedCountry ?? 'Select Country',
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: selectedCountry != null ? AppColors.textPrimary : AppColors.textSecondary,
+            const SizedBox(height: 6),
+            DropdownButtonFormField<String>(
+              value: availableCountries.contains(selectedCountryName) ? selectedCountryName : null,
+              decoration: _inputDecoration(
+                isError: hasError,
+                errorText: errorText,
+                isDropdown: true,
+              ),
+              style: const TextStyle(fontSize: 14, color: Color(0xFF212121)),
+              dropdownColor: Colors.white,
+              items: availableCountries.map((String countryName) {
+                final phoneCode = countryToCodeMapping[countryName] ?? '91';
+                return DropdownMenuItem<String>(
+                  value: countryName,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            countryName,
+                            style: const TextStyle(fontSize: 14, color: Color(0xFF212121)),
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
                           ),
                         ),
-                      ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.search, color: AppColors.textSecondary, size: 20),
-                          const SizedBox(width: 4),
-                          Icon(Icons.arrow_drop_down, color: AppColors.textSecondary, size: 20),
-                        ],
-                      ),
-                    ],
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            phoneCode,
+                            style: const TextStyle(
+                              fontSize: 12, 
+                              color: AppColors.primary,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
+                );
+              }).toList(),
+              onChanged: (String? newCountryName) {
+                if (newCountryName != null) {
+                  _handleCountrySelection(newCountryName);
+                }
+              },
+              hint: Text(
+                isDetectingCountry ? 'Loading...' : 'Select Country',
+                style: TextStyle(
+                  color: isDetectingCountry ? AppColors.primary : const Color(0xFF757575), 
+                  fontSize: 14,
                 ),
               ),
+              isExpanded: true,
+              icon: Icon(
+                isDetectingCountry ? Icons.refresh : Icons.arrow_drop_down,
+                color: hasError ? AppColors.error : const Color(0xFF757575),
+              ),
+              menuMaxHeight: 300,
             ),
-            if (hasError && errorText != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 5, left: 8),
-                child: Text(
-                  errorText,
-                  style: const TextStyle(color: AppColors.error, fontSize: 11),
-                ),
-              ),
           ],
         ),
       );
     }
 
-    // Phone fields with dynamic country code
     if (key == "Mobile" || key == "Phone") {
+      String phoneCountryIso = _getIsoCodeForIntlField(selectedCountryName ?? 'India');
+      
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.symmetric(vertical: 6),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             buildLabel(fieldLabels[key]!, mandatoryFields.contains(key)),
-            const SizedBox(height: 3),
+            const SizedBox(height: 6),
             IntlPhoneField(
-              key: key == "Mobile" ? ValueKey("mobile_$selectedCountryCode") : ValueKey("phone_$selectedCountryCode"),
-              initialCountryCode: selectedCountryCode,
+              key: ValueKey('${key}_${phoneCountryIso}_${selectedCountryCode}_${DateTime.now().millisecondsSinceEpoch}'),
+              initialCountryCode: phoneCountryIso,
               decoration: _inputDecoration(
                 isError: hasError,
-                errorText: errorText,
+                errorText: hasError ? errorText : null,
+              ).copyWith(
+                labelText: null, 
               ),
+              style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+              dropdownTextStyle: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
               onChanged: (phone) {
                 if (hasError) {
                   setState(() {
@@ -1105,68 +1122,63 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
                 }
                 if (key == "Mobile") {
                   fullMobileNumber = phone.completeNumber;
-                  debugPrint('Mobile number: $fullMobileNumber');
-                }
-                if (key == "Phone") {
+                } else if (key == "Phone") {
                   fullPhoneNumber = phone.completeNumber;
-                  debugPrint('Phone number: $fullPhoneNumber');
                 }
               },
+              initialValue: '',
+              showDropdownIcon: true,
+              flagsButtonPadding: const EdgeInsets.symmetric(horizontal: 8),
             ),
           ],
         ),
       );
     }
 
+    // Regular text fields
     TextInputType inputType = TextInputType.text;
     bool isEmail = key.contains("Email");
-    bool isNumeric = key == "Zip_Code"; // Only Zip_Code should be numeric-only
+    bool isNumeric = key == "Zip_Code"; 
+    bool isMultiline = key == "Remarks";
     
     if (isEmail) inputType = TextInputType.emailAddress;
     if (isNumeric) inputType = TextInputType.number;
-    if (key == "Door_No") inputType = TextInputType.streetAddress; // Better keyboard for door numbers
+    if (key == "Door_No") inputType = TextInputType.streetAddress;
 
-    // Set input formatters based on field type
     List<TextInputFormatter> inputFormatters = [];
     
     if (isEmail) {
-      // Email should remain lowercase
       inputFormatters = [
-        FilteringTextInputFormatter.deny(RegExp(r'\s')), // No spaces in email
-      ];
-    } else if (key == "Door_No") {
-      // Door number: allow all characters including symbols, letters, and numbers
-      inputFormatters = [
-        UpperCaseTextFormatter(), // Just convert to uppercase, no filtering
+        FilteringTextInputFormatter.deny(RegExp(r'\s')), 
       ];
     } else if (isNumeric) {
-      // Numeric fields - only allow numbers
       inputFormatters = [
         FilteringTextInputFormatter.digitsOnly,
       ];
     } else if (!noCapsFields.contains(key)) {
-      // Text fields that should be uppercase (excludes City, State, Country for proper case)
       inputFormatters = [
         UpperCaseTextFormatter(),
       ];
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           buildLabel(fieldLabels[key]!, mandatoryFields.contains(key)),
-          const SizedBox(height: 3),
+          const SizedBox(height: 6),
           TextField(
             controller: controllers[key],
             keyboardType: inputType,
-            maxLines: 1,
+            maxLines: isMultiline ? 3 : 1,
             inputFormatters: inputFormatters,
-            style: const TextStyle(color: AppColors.textPrimary),
+            style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
             decoration: _inputDecoration(
               isError: hasError, 
-              errorText: errorText
+              errorText: hasError ? errorText : null,
+            ).copyWith(
+              labelText: null, 
             ),
             onChanged: (value) {
               if (hasError) {
@@ -1185,126 +1197,120 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.of(context).size.width;
-    final height = MediaQuery.of(context).size.height;
     final padding = width * 0.04;
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      body: SafeArea(
-        child: Column(
-          children: [
-            // Header
-            Container(
-              color: AppColors.primaryDark,
-              padding: EdgeInsets.symmetric(horizontal: padding, vertical: 12),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      body: Stack(
+        children: [
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 50),
+              child: Column(
                 children: [
-                  Row(
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.arrow_back, color: Colors.white),
-                        onPressed: () => Navigator.pop(context),
-                      ),
-                      Image.asset(
-                        'assets/logo.png',
-                        width: width * 0.08,
-                        height: width * 0.08,
-                        errorBuilder: (context, error, stackTrace) =>
-                            const Icon(Icons.image_not_supported, color: Colors.white, size: 26),
-                      ),
-                      SizedBox(width: width * 0.02),
-                      const Text(
-                        'FRESA SALES',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 18,
+                  // Header
+                  Container(
+                    color: Colors.blue[900],
+                    padding: EdgeInsets.symmetric(horizontal: padding, vertical: 12),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.arrow_back, color: Colors.white),
+                              onPressed: () => Navigator.pop(context),
+                            ),
+                            Image.asset(
+                              'assets/logo.png',
+                              width: width * 0.08,
+                              height: width * 0.08,
+                              errorBuilder: (context, error, stackTrace) =>
+                                  const Icon(Icons.image_not_supported, color: Colors.white, size: 26),
+                            ),
+                            SizedBox(width: width * 0.02),
+                            const Text(
+                              'FRESA SALES',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                    ],
-                  ),
-                  IconButton(
-                    onPressed: () => _logout(context),
-                    icon: const Icon(
-                      Icons.logout,
-                      color: Colors.white,
-                      size: 24,
+                        IconButton(
+                          onPressed: () => _logout(context),
+                          icon: const Icon(
+                            Icons.logout,
+                            color: Colors.white,
+                            size: 24,
+                          ),
+                          tooltip: 'Logout',
+                        ),
+                      ],
                     ),
-                    tooltip: 'Logout',
                   ),
-                ],
-              ),
-            ),
-            // Title section
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: padding, vertical: 12),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: const Text(
-                  'Client Create',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ),
-            ),
-            // Form content
-            Expanded(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.symmetric(horizontal: padding),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    buildField("Client_Name"),
-                    // Build all other fields from clientBodyTemplate
-                    ...clientBodyTemplate.keys
-                        .where((key) => key != "Client_Name")
-                        .map((key) => buildField(key))
-                        .toList(),
-                    const SizedBox(height: 12),
-                    // GST Registered Switch
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppColors.cardBorder),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'GST Registered',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
-                              color: AppColors.textPrimary,
+                  
+                  // Page Title
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: padding, vertical: 8),
+                    child: const Row(
+                      children: [
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              'Client Create',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF212121),
+                              ),
                             ),
                           ),
-                          Switch(
-                            value: gstRegistered,
-                            onChanged: (val) => setState(() => gstRegistered = val),
-                            activeColor: AppColors.primary,
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                    // GSTIN field - only show if GST is registered
-                    if (gstRegistered)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
+                  ),
+                  
+                  // Form Fields
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.symmetric(horizontal: padding),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // All fields
+                          ...clientBodyTemplate.keys.map((key) => buildField(key)).toList(),
+                          
+                          const SizedBox(height: 16),
+                          
+                          // iOS-STYLE GST TOGGLE SWITCH
+                          _buildToggleSwitch(
+                            label: 'GST Registered',
+                            value: gstRegistered,
+                            onChanged: (val) {
+                              setState(() {
+                                gstRegistered = val;
+                                if (!val) {
+                                  controllers["GSTIN"]?.clear();
+                                  errorFields.remove("GSTIN");
+                                  fieldErrors.remove("GSTIN");
+                                }
+                              });
+                            },
+                          ),
+                          
+                          // GSTIN Field (Conditional)
+                          if (gstRegistered) ...[
+                            const SizedBox(height: 12),
                             RichText(
                               text: const TextSpan(
                                 text: "GSTIN",
                                 style: TextStyle(
                                   fontWeight: FontWeight.bold,
-                                  color: AppColors.textPrimary,
+                                  color: Color(0xFF212121),
                                   fontSize: 12,
                                 ),
                                 children: [
@@ -1312,14 +1318,16 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
                                 ],
                               ),
                             ),
-                            const SizedBox(height: 3),
+                            const SizedBox(height: 6),
                             TextField(
                               controller: controllers["GSTIN"] ??= TextEditingController(),
                               inputFormatters: [UpperCaseTextFormatter()],
-                              style: const TextStyle(color: AppColors.textPrimary),
+                              style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
                               decoration: _inputDecoration(
                                 isError: errorFields.contains("GSTIN"),
                                 errorText: fieldErrors["GSTIN"],
+                              ).copyWith(
+                                labelText: null,
                               ),
                               onChanged: (value) {
                                 if (errorFields.contains("GSTIN")) {
@@ -1331,89 +1339,77 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
                               },
                             ),
                           ],
-                        ),
-                      ),
-                    const SizedBox(height: 12),
-                    // RCM Applicable Switch
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppColors.cardBorder),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'RCM Applicable',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                          Switch(
+                          
+                          const SizedBox(height: 16),
+                          
+                          // iOS-STYLE RCM TOGGLE SWITCH
+                          _buildToggleSwitch(
+                            label: 'RCM Applicable',
                             value: rcmApplicable,
                             onChanged: (val) => setState(() => rcmApplicable = val),
-                            activeColor: AppColors.primary,
                           ),
+                          
+                          const SizedBox(height: 20),
+                          
+                          // Submit Button
+                          Center(
+                            child: ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF4CAF50),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 14),
+                                textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                                elevation: 4,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                              ),
+                              onPressed: isLoading ? null : _createClient,
+                              child: isLoading
+                                  ? const SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2, 
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.add_circle, size: 18),
+                                        SizedBox(width: 8),
+                                        Text('Save'),
+                                      ],
+                                    ),
+                            ),
+                          ),
+                          
+                          const SizedBox(height: 20),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 20),
-                    // Submit Button
-                    Center(
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.surface,
-                          foregroundColor: AppColors.textPrimary,
-                          padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 14),
-                          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                          elevation: 3,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                            side: BorderSide(color: AppColors.cardBorder, width: 1.5),
-                          ),
-                        ),
-                        onPressed: isLoading ? null : _createClient,
-                        child: isLoading
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2, 
-                                  color: AppColors.textPrimary,
-                                ),
-                              )
-                            : const Text('Add Client'),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                  ],
-                ),
-              ),
-            ),
-            // Footer
-            Container(
-              color: Colors.white,
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.copyright_rounded, color: Colors.grey[600], size: 14),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Powered by Fresa Technologies',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: width * 0.025, color: AppColors.textSecondary),
                   ),
                 ],
               ),
             ),
-          ],
-        ),
+          ),
+          
+          // Footer
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Container(
+              color: Colors.white,
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: const Text(
+                '© Powered by Fresa Technologies',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11, color: Color(0xFF424242)),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -44,7 +44,6 @@ class _OutstandingsListPageState extends State<OutstandingsListPage>
 
     _loadOutstandings();
 
-    // Auto-refresh every 30 seconds
     _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) => _loadOutstandings());
   }
 
@@ -58,18 +57,30 @@ class _OutstandingsListPageState extends State<OutstandingsListPage>
 
     try {
       final List<Map<String, dynamic>> apiData = await dataService.getOutstandings();
+      
+      debugPrint('=== OUTSTANDING API RESPONSE ===');
+      if (apiData.isNotEmpty) {
+        debugPrint('Sample outstanding fields: ${apiData.first.keys.toList()}');
+        debugPrint('Sample outstanding data: ${apiData.first}');
+      }
+      debugPrint('===============================');
 
       final newOutstandings = apiData.map((item) {
-        // Parse amount safely
         String amountStr = (item['OS Amount'] ?? '0').toString().replaceAll(',', '').trim();
         double amount = double.tryParse(amountStr) ?? 0;
+        String currency = (item['Currency'] ?? 'USD').toString().trim().toUpperCase();
+        if (currency.isEmpty || currency == 'NULL') {
+          currency = 'USD';
+        }
 
         return {
           'client': item['Client'] ?? 'N/A',
-          'amount': amount, // numeric now
-          'refId': item['RefID']?.toString() ?? '',
+          'amount': amount,
+          'currency': currency,
+          'refId': item['RefID'] ?? item['Ref_ID'] ?? '',
           'status': item['Status'] ?? '',
-          'dueDate': item['DueDate'] ?? '',
+          'dueDate': item['DueDate'] ?? item['Due_Date'] ?? '',
+          'originalData': item,
         };
       }).toList();
 
@@ -110,10 +121,9 @@ class _OutstandingsListPageState extends State<OutstandingsListPage>
       });
     });
   }
-
-  // Updated method - removed dollar symbol
-  String _formatAmount(double value) {
-    return currencyFormatter.format(value);
+  String _formatAmountWithCurrency(double value, String currency) {
+    String formattedAmount = currencyFormatter.format(value);
+    return '$currency $formattedAmount';
   }
 
   Color getAmountColor(double amount) {
@@ -177,7 +187,7 @@ class _OutstandingsListPageState extends State<OutstandingsListPage>
     final padding = width * 0.04;
 
     return Scaffold(
-      backgroundColor: Color(0xFFE3F2FD), // Pastel Sky Blue background
+      backgroundColor: Color(0xFFE3F2FD), 
       body: SafeArea(
         child: Column(
           children: [
@@ -195,7 +205,7 @@ class _OutstandingsListPageState extends State<OutstandingsListPage>
 
   Widget _buildHeader(double width, double padding) {
     return Container(
-      color: Colors.blue[900], // Deep Royal Blue
+      color: Colors.blue[900], 
       padding: EdgeInsets.symmetric(horizontal: padding, vertical: 12),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -245,9 +255,9 @@ class _OutstandingsListPageState extends State<OutstandingsListPage>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('Outstandings',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF212121))), // Charcoal Gray
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF212121))), 
               Text('Total: ${outstandings.length} records',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF757575))), // Medium Gray
+                  style: TextStyle(fontSize: 12, color: Color(0xFF757575))), 
             ],
           ),
         ],
@@ -261,10 +271,10 @@ class _OutstandingsListPageState extends State<OutstandingsListPage>
       child: TextField(
         controller: searchController,
         onChanged: _filterOutstandings,
-        style: TextStyle(color: Color(0xFF212121)), // Charcoal Gray text
+        style: TextStyle(color: Color(0xFF212121)), 
         decoration: InputDecoration(
           hintText: 'Search outstandings...',
-          hintStyle: TextStyle(color: Color(0xFF757575)), // Medium Gray
+          hintStyle: TextStyle(color: Color(0xFF757575)), 
           prefixIcon: Icon(Icons.search, color: Colors.blue[900]),
           filled: true,
           fillColor: Colors.white,
@@ -286,13 +296,13 @@ class _OutstandingsListPageState extends State<OutstandingsListPage>
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text("Failed to load data. Please try again.", 
-                            style: TextStyle(color: Color(0xFF212121))), // Charcoal Gray
+                            style: TextStyle(color: Color(0xFF212121))), 
                         const SizedBox(height: 10),
                         ElevatedButton(
                           onPressed: _loadOutstandings,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: Color(0xFFB2EBF2), // Pastel Teal
-                            foregroundColor: Color(0xFF212121), // Charcoal Gray
+                            backgroundColor: Color(0xFFB2EBF2), 
+                            foregroundColor: Color(0xFF212121), 
                           ),
                           child: const Text('Retry'),
                         ),
@@ -302,15 +312,17 @@ class _OutstandingsListPageState extends State<OutstandingsListPage>
                 : FadeTransition(
                     opacity: _fadeAnimation,
                     child: filteredOutstandings.isEmpty
-                        ? Center(child: Text('No outstandings found', style: TextStyle(color: Color(0xFF212121)))) // Charcoal Gray
+                        ? Center(child: Text('No outstandings found', style: TextStyle(color: Color(0xFF212121)))) 
                         : ListView.builder(
                             padding: EdgeInsets.symmetric(horizontal: padding),
                             itemCount: filteredOutstandings.length,
                             itemBuilder: (context, index) {
                               var item = filteredOutstandings[index];
                               double amount = item['amount'] ?? 0;
+                              String currency = item['currency'] ?? 'USD';
+                              
                               return Card(
-                                color: Colors.white, // White card
+                                color: Colors.white, 
                                 elevation: 2,
                                 margin: const EdgeInsets.symmetric(vertical: 6),
                                 child: ListTile(
@@ -318,34 +330,34 @@ class _OutstandingsListPageState extends State<OutstandingsListPage>
                                       style: TextStyle(
                                           fontWeight: FontWeight.w600,
                                           fontSize: 14,
-                                          color: Color(0xFF212121))), // Charcoal Gray
+                                          color: Color(0xFF212121))), 
                                   subtitle: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       const SizedBox(height: 4),
-                                      Text('Outstanding Amount: ${_formatAmount(amount)}',
+                                      Text('Outstanding: ${_formatAmountWithCurrency(amount, currency)}',
                                           style: TextStyle(
-                                              fontSize: 12,
+                                              fontSize: 13,
                                               fontWeight: FontWeight.bold,
                                               color: getAmountColor(amount))),
                                       if ((item['refId'] ?? '').isNotEmpty) ...[
                                         const SizedBox(height: 2),
                                         Text('Ref ID: ${item['refId']}',
-                                            style: TextStyle(fontSize: 12, color: Color(0xFF757575))), // Medium Gray
+                                            style: TextStyle(fontSize: 12, color: Color(0xFF757575))), 
                                       ],
                                       if ((item['status'] ?? '').isNotEmpty) ...[
                                         const SizedBox(height: 2),
                                         Text('Status: ${item['status']}',
-                                            style: TextStyle(fontSize: 12, color: Color(0xFF757575))), // Medium Gray
+                                            style: TextStyle(fontSize: 12, color: Color(0xFF757575))), 
                                       ],
                                       if ((item['dueDate'] ?? '').isNotEmpty) ...[
                                         const SizedBox(height: 2),
                                         Text('Due Date: ${item['dueDate']}',
-                                            style: TextStyle(fontSize: 12, color: Color(0xFF757575))), // Medium Gray
+                                            style: TextStyle(fontSize: 12, color: Color(0xFF757575))), 
                                       ],
                                     ],
                                   ),
-                                  trailing: Icon(Icons.account_balance_wallet, color: Colors.blue[900]),
+                                  
                                 ),
                               );
                             },
@@ -357,7 +369,7 @@ class _OutstandingsListPageState extends State<OutstandingsListPage>
 
   Widget _buildFooter(double width) {
     return Container(
-      color: Colors.white, // White footer
+      color: Colors.white, 
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Column(
@@ -365,11 +377,11 @@ class _OutstandingsListPageState extends State<OutstandingsListPage>
           if (lastUpdated != null)
             Text(
               'Last updated: ${_dateFormat.format(lastUpdated!)}',
-              style: TextStyle(fontSize: width * 0.025, color: Color(0xFF424242)), // Medium Gray
+              style: TextStyle(fontSize: width * 0.025, color: Color(0xFF424242)), 
             ),
           Text(
             '© Powered by Fresa Technologies',
-            style: TextStyle(fontSize: width * 0.025, color: Color(0xFF424242)), // Medium Gray
+            style: TextStyle(fontSize: width * 0.025, color: Color(0xFF424242)), 
           ),
         ],
       ),
