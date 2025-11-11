@@ -24,6 +24,12 @@ class AppColors {
   static const Color success = Color(0xFF4CAF50);
   static const Color warning = Color(0xFFFF9800);
   
+  // Reminder text colors based on urgency
+  static const Color overdueText = Color(0xFFB71C1C); // Dark red for overdue
+  static const Color todayText = Color(0xFFE65100); // Dark orange for today
+  static const Color upcomingText = Color(0xFF1976D2); // Dark blue for upcoming
+  static const Color normalText = Color(0xFF2E7D32); // Dark green for normal
+  
   static const Color drawerBackground = Color(0xFFE8F4FD);
   static const Color dialogBackground = Color(0xFFE8F4FD);
 }
@@ -127,6 +133,7 @@ class CallItem {
   }
 }
 
+/// Enhanced FollowupItem class matching the followup list page structure
 class FollowupItem {
   final String id;
   final String clientName;
@@ -134,6 +141,10 @@ class FollowupItem {
   final String activity;
   final String priority;
   final String status;
+  final String description;
+  final String action;
+  final String createdOn;
+  final String originalDate;
 
   const FollowupItem({
     required this.id,
@@ -142,16 +153,134 @@ class FollowupItem {
     required this.activity,
     required this.priority,
     required this.status,
+    this.description = '',
+    this.action = '',
+    this.createdOn = '',
+    this.originalDate = '',
   });
 
+  // Enhanced logic matching followup list page exactly
+  bool get isOverdue {
+    final today = DateTime.now();
+    final dateOnly = DateTime(date.year, date.month, date.day);
+    final todayOnly = DateTime(today.year, today.month, today.day);
+    return dateOnly.isBefore(todayOnly) && !isCompleted;
+  }
+
+  bool get isToday {
+    final today = DateTime.now();
+    final dateOnly = DateTime(date.year, date.month, date.day);
+    final todayOnly = DateTime(today.year, today.month, today.day);
+    return dateOnly.isAtSameMomentAs(todayOnly) && !isCompleted;
+  }
+
+  bool get isUpcoming {
+    final today = DateTime.now();
+    final dateOnly = DateTime(date.year, date.month, date.day);
+    final todayOnly = DateTime(today.year, today.month, today.day);
+    final weekFromNow = todayOnly.add(const Duration(days: 7));
+    return dateOnly.isAfter(todayOnly) && 
+           dateOnly.isBefore(weekFromNow) && 
+           !isCompleted;
+  }
+
+  bool get isCompleted {
+    final statusLower = status.toLowerCase();
+    return statusLower == 'completed' || 
+           statusLower == 'done' || 
+           statusLower == 'closed';
+  }
+
+  bool get isHighPriority {
+    return priority.toLowerCase() == 'high';
+  }
+
+  int get daysPastDue {
+    if (!isOverdue) return 0;
+    final today = DateTime.now();
+    final dateOnly = DateTime(date.year, date.month, date.day);
+    final todayOnly = DateTime(today.year, today.month, today.day);
+    return todayOnly.difference(dateOnly).inDays;
+  }
+
+  int get daysUntilDue {
+    final today = DateTime.now();
+    final dateOnly = DateTime(date.year, date.month, date.day);
+    final todayOnly = DateTime(today.year, today.month, today.day);
+    return dateOnly.difference(todayOnly).inDays;
+  }
+
+  // Priority level for sorting (same as followup list)
+  int get priorityLevel {
+    switch (priority.toLowerCase()) {
+      case 'high':
+        return 3;
+      case 'medium':
+        return 2;
+      case 'low':
+        return 1;
+      default:
+        return 2; // Default to medium
+    }
+  }
+
   factory FollowupItem.fromMap(Map<String, dynamic> map) {
+    final followupDate = map['followup date']?.toString() ?? 
+                       map['Followup_Date']?.toString() ?? 
+                       map['followup_date']?.toString() ?? '';
+
+    final clientName = map['Client']?.toString() ?? 
+                      map['Client_Name']?.toString() ?? 
+                      map['client_name']?.toString() ?? 
+                      map['clientName']?.toString() ?? 
+                      'Unknown';
+
+    final activity = map['followup activity']?.toString() ?? 
+                    map['Followup_Activity']?.toString() ?? 
+                    map['followup_activity']?.toString() ?? 
+                    map['activity']?.toString() ?? 
+                    'No activity';
+
+    final priority = map['Priority']?.toString() ?? 
+                    map['priority']?.toString() ?? 
+                    'N/A';
+
+    final status = map['Status']?.toString() ?? 
+                  map['status']?.toString() ?? 
+                  'pending';
+
+    final description = map['description']?.toString() ?? 
+                       map['Description']?.toString() ?? 
+                       map['remarks']?.toString() ?? 
+                       'No description';
+
+    final action = map['followup Action']?.toString() ?? 
+                  map['Followup_Action']?.toString() ?? 
+                  map['followup_action']?.toString() ?? 
+                  map['action']?.toString() ?? 
+                  'No action';
+
+    final createdOn = map['created on']?.toString() ?? 
+                     map['Created_On']?.toString() ?? 
+                     map['created_on']?.toString() ?? '';
+
+    final refId = map['RefID']?.toString() ?? 
+                 map['Ref_ID']?.toString() ?? 
+                 map['ref_id']?.toString() ?? 
+                 map['id']?.toString() ?? 
+                 DateTime.now().millisecondsSinceEpoch.toString();
+
     return FollowupItem(
-      id: map['id']?.toString() ?? DateTime.now().millisecondsSinceEpoch.toString(),
-      clientName: map['clientName']?.toString() ?? map['Client']?.toString() ?? 'Unknown',
-      date: _parseDateSafely(map['date']?.toString() ?? map['followup date']?.toString()),
-      activity: map['activity']?.toString() ?? map['followup activity']?.toString() ?? '',
-      priority: map['priority']?.toString() ?? map['Priority']?.toString() ?? 'medium',
-      status: map['status']?.toString() ?? 'pending',
+      id: refId,
+      clientName: clientName,
+      date: _parseDateSafely(followupDate),
+      activity: activity,
+      priority: priority,
+      status: status,
+      description: description,
+      action: action,
+      createdOn: createdOn,
+      originalDate: followupDate,
     );
   }
 
@@ -161,6 +290,7 @@ class FollowupItem {
     }
 
     try {
+      // Handle DD-MMM-YY format (same as followup list page)
       if (dateStr.contains('-') && dateStr.length <= 11) {
         final parts = dateStr.split('-');
         if (parts.length == 3) {
@@ -186,30 +316,11 @@ class FollowupItem {
     
     return DateTime.now();
   }
-
-  bool get isOverdue {
-    final today = DateTime.now();
-    final dateOnly = DateTime(date.year, date.month, date.day);
-    final todayOnly = DateTime(today.year, today.month, today.day);
-    return dateOnly.isBefore(todayOnly) && status.toLowerCase() != 'completed';
-  }
-
-  bool get isToday {
-    final today = DateTime.now();
-    return date.year == today.year && 
-           date.month == today.month && 
-           date.day == today.day;
-  }
-
-  bool get isUpcoming {
-    final today = DateTime.now();
-    final weekFromNow = today.add(const Duration(days: 7));
-    return date.isAfter(today) && date.isBefore(weekFromNow);
-  }
 }
 
 enum UrgencyLevel { none, low, medium, high, critical }
 
+/// FIXED: ReminderAnalysis class with the missing urgentCount getter
 class ReminderAnalysis {
   final List<FollowupItem> overdue;
   final List<FollowupItem> today;
@@ -232,23 +343,83 @@ class ReminderAnalysis {
     urgencyLevel == UrgencyLevel.critical;
 
   bool get hasAnyItems => totalActiveItems > 0;
+
+  /// ADDED: Missing urgentCount getter
+  int get urgentCount => overdue.length + today.length;
+
+  /// Additional getters for better dashboard integration
+  int get overdueCount => overdue.length;
+  int get todayCount => today.length;
+  int get upcomingCount => upcoming.length;
+  int get criticalCount => critical.length;
+  
+  bool get hasOverdue => overdue.isNotEmpty;
+  bool get hasToday => today.isNotEmpty;
+  bool get hasCritical => critical.isNotEmpty;
+
+  /// Get high priority items count
+  int get highPriorityCount => 
+    overdue.where((item) => item.isHighPriority).length + 
+    today.where((item) => item.isHighPriority).length + 
+    upcoming.where((item) => item.isHighPriority).length;
+
+  /// Factory method to create from DataService response
+  factory ReminderAnalysis.fromMap(Map<String, dynamic> map) {
+    return ReminderAnalysis(
+      overdue: (map['overdueItems'] as List<dynamic>?)
+          ?.map((item) => FollowupItem.fromMap(item as Map<String, dynamic>))
+          .toList() ?? [],
+      today: (map['todayItems'] as List<dynamic>?)
+          ?.map((item) => FollowupItem.fromMap(item as Map<String, dynamic>))
+          .toList() ?? [],
+      upcoming: (map['upcomingItems'] as List<dynamic>?)
+          ?.map((item) => FollowupItem.fromMap(item as Map<String, dynamic>))
+          .toList() ?? [],
+      critical: [], // Will be calculated in SmartReminderSystem
+      urgencyLevel: _parseUrgencyLevel(map['hasUrgent'] as bool? ?? false, 
+                                     map['urgentCount'] as int? ?? 0),
+      totalActiveItems: map['total'] as int? ?? 0,
+    );
+  }
+
+  static UrgencyLevel _parseUrgencyLevel(bool hasUrgent, int urgentCount) {
+    if (!hasUrgent) return UrgencyLevel.none;
+    if (urgentCount >= 5) return UrgencyLevel.critical;
+    if (urgentCount >= 3) return UrgencyLevel.high;
+    if (urgentCount >= 1) return UrgencyLevel.medium;
+    return UrgencyLevel.low;
+  }
 }
 
+/// Enhanced SmartReminderSystem matching followup list page logic
 class SmartReminderSystem {
   static ReminderAnalysis analyzeReminders(List<FollowupItem> followups) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     
+    // Use the same categorization logic as followup list page
     final overdue = followups.where((f) => f.isOverdue).toList();
     final todayItems = followups.where((f) => f.isToday).toList();
     final upcoming = followups.where((f) => f.isUpcoming).toList();
     
-    final criticalItems = overdue.where((f) => 
-      f.priority.toLowerCase() == 'high' || 
-      f.date.difference(today).inDays.abs() > 3
-    ).toList();
+    // Enhanced critical items detection based on followup list priorities
+    final criticalItems = followups.where((f) {
+      // High priority overdue items
+      if (f.isOverdue && f.priority.toLowerCase() == 'high') return true;
+      
+      // Items overdue by more than 3 days (regardless of priority)
+      if (f.isOverdue) {
+        final daysPastDue = today.difference(f.date).inDays;
+        if (daysPastDue > 3) return true;
+      }
+      
+      // High priority items due today
+      if (f.isToday && f.priority.toLowerCase() == 'high') return true;
+      
+      return false;
+    }).toList();
     
-    final urgencyLevel = _calculateUrgencyLevel(overdue, todayItems, criticalItems);
+    final urgencyLevel = _calculateUrgencyLevel(overdue, todayItems, criticalItems, followups);
     
     return ReminderAnalysis(
       overdue: overdue,
@@ -264,29 +435,185 @@ class SmartReminderSystem {
     List<FollowupItem> overdue,
     List<FollowupItem> today,
     List<FollowupItem> critical,
+    List<FollowupItem> allFollowups,
   ) {
-    if (critical.isNotEmpty) return UrgencyLevel.critical;
+    // Critical level: High priority overdue or many critical items
+    if (critical.length >= 3) return UrgencyLevel.critical;
+    if (critical.any((f) => f.priority.toLowerCase() == 'high' && f.isOverdue)) {
+      return UrgencyLevel.critical;
+    }
+    
+    // High level: Many overdue items or high priority today
     if (overdue.length >= 5) return UrgencyLevel.high;
-    if (overdue.isNotEmpty || today.length >= 3) return UrgencyLevel.medium;
-    if (today.isNotEmpty) return UrgencyLevel.low;
+    if (overdue.length >= 3 && today.any((f) => f.priority.toLowerCase() == 'high')) {
+      return UrgencyLevel.high;
+    }
+    
+    // Medium level: Some overdue or many due today
+    if (overdue.isNotEmpty && today.length >= 2) return UrgencyLevel.medium;
+    if (overdue.length >= 2) return UrgencyLevel.medium;
+    if (today.length >= 4) return UrgencyLevel.medium;
+    
+    // Low level: Few items due today
+    if (today.isNotEmpty || overdue.length == 1) return UrgencyLevel.low;
+    
     return UrgencyLevel.none;
   }
 
   static String generateReminderMessage(ReminderAnalysis analysis) {
+    final overdue = analysis.overdue.length;
+    final today = analysis.today.length;
+    final critical = analysis.critical.length;
+    final upcoming = analysis.upcoming.length;
+    
+    // Use followup list style messaging
     switch (analysis.urgencyLevel) {
       case UrgencyLevel.critical:
-        return '🚨 ${analysis.critical.length} critical follow-ups need immediate attention!';
-      case UrgencyLevel.high:
-        return '⚠️ ${analysis.overdue.length} overdue follow-ups require action';
-      case UrgencyLevel.medium:
-        if (analysis.overdue.isNotEmpty) {
-          return '📋 ${analysis.overdue.length} overdue, ${analysis.today.length} due today';
+        if (critical > 0) {
+          return '🚨 $critical critical follow-up${critical > 1 ? 's' : ''} need immediate attention!';
         }
-        return '📅 ${analysis.today.length} follow-ups scheduled for today';
+        return '🚨 Multiple high-priority items require immediate action';
+        
+      case UrgencyLevel.high:
+        if (overdue > 0 && today > 0) {
+          return '⚠️ $overdue overdue, $today due today - action required';
+        } else if (overdue > 0) {
+          return '⚠️ $overdue overdue follow-up${overdue > 1 ? 's' : ''} need attention';
+        }
+        return '⚠️ High priority items require attention';
+        
+      case UrgencyLevel.medium:
+        if (overdue > 0 && today > 0) {
+          return '📋 $overdue overdue, $today due today';
+        } else if (overdue > 0) {
+          return '📋 $overdue overdue follow-up${overdue > 1 ? 's' : ''}';
+        } else if (today > 0) {
+          return '📅 $today follow-up${today > 1 ? 's' : ''} scheduled for today';
+        }
+        return '📋 Several items need attention';
+        
       case UrgencyLevel.low:
-        return '✅ ${analysis.today.length} task${analysis.today.length > 1 ? 's' : ''} for today';
+        if (today > 0) {
+          return '✅ $today task${today > 1 ? 's' : ''} for today';
+        } else if (upcoming > 0) {
+          return '📅 $upcoming upcoming follow-up${upcoming > 1 ? 's' : ''}';
+        }
+        return '✅ Few items to handle';
+        
       case UrgencyLevel.none:
-        return '🎉 All caught up! No urgent tasks.';
+        if (upcoming > 0) {
+          return '🎉 All caught up! $upcoming upcoming task${upcoming > 1 ? 's' : ''}';
+        }
+        return '🎉 All caught up! No urgent tasks';
+    }
+  }
+
+  // New method to get priority-based styling with better text readability
+  static Map<String, dynamic> getPriorityBasedStyling(ReminderAnalysis analysis) {
+    final highPriorityOverdue = analysis.overdue.where((f) => f.priority.toLowerCase() == 'high').length;
+    final highPriorityToday = analysis.today.where((f) => f.priority.toLowerCase() == 'high').length;
+    
+    return {
+      'showPulse': analysis.urgencyLevel == UrgencyLevel.critical || highPriorityOverdue > 0,
+      'primaryColor': _getPrimaryColor(analysis.urgencyLevel, highPriorityOverdue > 0),
+      'backgroundColor': _getBackgroundColor(analysis.urgencyLevel, highPriorityOverdue > 0),
+      'iconData': _getIconData(analysis.urgencyLevel, highPriorityOverdue > 0),
+      'borderColor': _getBorderColor(analysis.urgencyLevel, highPriorityOverdue > 0),
+      'textColor': _getTextColor(analysis.urgencyLevel, highPriorityOverdue > 0),
+      'messageTextColor': _getMessageTextColor(analysis.urgencyLevel, highPriorityOverdue > 0),
+    };
+  }
+  
+  static Color _getPrimaryColor(UrgencyLevel level, bool hasHighPriorityOverdue) {
+    if (hasHighPriorityOverdue) return const Color(0xFFD32F2F); // Red for high priority overdue
+    
+    switch (level) {
+      case UrgencyLevel.critical:
+        return const Color(0xFFD32F2F); // Red
+      case UrgencyLevel.high:
+        return const Color(0xFFFF6F00); // Orange
+      case UrgencyLevel.medium:
+        return const Color(0xFF1976D2); // Blue
+      case UrgencyLevel.low:
+        return const Color(0xFF388E3C); // Green
+      case UrgencyLevel.none:
+        return const Color(0xFF4CAF50); // Light Green
+    }
+  }
+  
+  static List<Color> _getBackgroundColor(UrgencyLevel level, bool hasHighPriorityOverdue) {
+    if (hasHighPriorityOverdue) {
+      return [const Color(0xFFFFEBEE), const Color(0xFFFFCDD2)]; // Red tint
+    }
+    
+    switch (level) {
+      case UrgencyLevel.critical:
+        return [const Color(0xFFFFEBEE), const Color(0xFFFFCDD2)]; // Red tint
+      case UrgencyLevel.high:
+        return [const Color(0xFFFFF3E0), const Color(0xFFFFE0B2)]; // Orange tint
+      case UrgencyLevel.medium:
+        return [const Color(0xFFE3F2FD), const Color(0xFFBBDEFB)]; // Blue tint
+      case UrgencyLevel.low:
+        return [const Color(0xFFE8F5E9), const Color(0xFFC8E6C9)]; // Green tint
+      case UrgencyLevel.none:
+        return [const Color(0xFFE8F5E9), const Color(0xFFC8E6C9)]; // Green tint
+    }
+  }
+  
+  static IconData _getIconData(UrgencyLevel level, bool hasHighPriorityOverdue) {
+    if (hasHighPriorityOverdue) return Icons.priority_high_rounded;
+    
+    switch (level) {
+      case UrgencyLevel.critical:
+        return Icons.warning_rounded;
+      case UrgencyLevel.high:
+        return Icons.notifications_active_rounded;
+      case UrgencyLevel.medium:
+        return Icons.schedule_rounded;
+      case UrgencyLevel.low:
+        return Icons.event_note_rounded;
+      case UrgencyLevel.none:
+        return Icons.check_circle_outline_rounded;
+    }
+  }
+  
+  static Color _getBorderColor(UrgencyLevel level, bool hasHighPriorityOverdue) {
+    return _getPrimaryColor(level, hasHighPriorityOverdue).withOpacity(0.3);
+  }
+
+  // NEW: High contrast text colors for better readability
+  static Color _getTextColor(UrgencyLevel level, bool hasHighPriorityOverdue) {
+    if (hasHighPriorityOverdue) return AppColors.overdueText;
+    
+    switch (level) {
+      case UrgencyLevel.critical:
+        return AppColors.overdueText; // Dark red
+      case UrgencyLevel.high:
+        return AppColors.todayText; // Dark orange
+      case UrgencyLevel.medium:
+        return AppColors.upcomingText; // Dark blue
+      case UrgencyLevel.low:
+        return AppColors.normalText; // Dark green
+      case UrgencyLevel.none:
+        return AppColors.normalText; // Dark green
+    }
+  }
+
+  // NEW: Message text colors for better contrast
+  static Color _getMessageTextColor(UrgencyLevel level, bool hasHighPriorityOverdue) {
+    if (hasHighPriorityOverdue) return AppColors.overdueText.withOpacity(0.8);
+    
+    switch (level) {
+      case UrgencyLevel.critical:
+        return AppColors.overdueText.withOpacity(0.8);
+      case UrgencyLevel.high:
+        return AppColors.todayText.withOpacity(0.8);
+      case UrgencyLevel.medium:
+        return AppColors.upcomingText.withOpacity(0.8);
+      case UrgencyLevel.low:
+        return AppColors.normalText.withOpacity(0.8);
+      case UrgencyLevel.none:
+        return AppColors.normalText.withOpacity(0.8);
     }
   }
 }
@@ -304,6 +631,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
   String salesPersonName = '';
   String companyName = '';
   String branchName = '';
+  String userName = '';
   
   List<FollowupItem> followupData = [];
   bool isLoadingFollowups = true;
@@ -478,6 +806,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           salesPersonName = dataService.salesPersonName ?? 'Sales Person';
           companyName = dataService.companyName ?? 'Company';
           branchName = dataService.branchName ?? 'Branch';
+          userName = dataService.userName ?? 'User';
           hasDataLoaded = true;
           errorMessage = null;
         });
@@ -493,6 +822,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     }
   }
 
+  /// Enhanced followup data loading using the complete updated DataService
   Future<void> _loadFollowupData() async {
     if (!mounted) return;
     setState(() {
@@ -503,26 +833,54 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     try {
       final dataService = Provider.of<DataService>(context, listen: false);
       
-      debugPrint('🔄 Loading followup data for dashboard...');
+      debugPrint('🔄 Loading followup data for dashboard using enhanced DataService...');
       
-      final followupStats = await dataService.getFollowupStats(forceRefresh: false);
+      // Use the enhanced getFollowupData method from updated DataService
+      final followupApiData = await dataService.getFollowupData(forceRefresh: false);
       
-      debugPrint('📋 Followup stats loaded: ${followupStats['total']} total');
-      
-      final followupItemsData = await dataService.getFollowupData(forceRefresh: false);
+      debugPrint('📋 Enhanced followup data loaded: ${followupApiData.length} total items');
       
       if (mounted) {
-        final followupItems = followupItemsData.map((item) => FollowupItem.fromMap(item)).toList();
+        // Map the enhanced API data structure to FollowupItem
+        final followupItems = followupApiData.map((item) {
+          return FollowupItem.fromMap(item);
+        }).toList();
+        
+        // Filter out completed items (matching followup list page logic)
+        final activeFollowupItems = followupItems.where((item) {
+          return item.status.toLowerCase() != 'completed' && 
+                 item.status.toLowerCase() != 'done' &&
+                 item.status.toLowerCase() != 'closed';
+        }).toList();
+        
+        // Sort by priority and date (matching followup list page)
+        activeFollowupItems.sort((a, b) {
+          // First sort by overdue status
+          if (a.isOverdue && !b.isOverdue) return -1;
+          if (!a.isOverdue && b.isOverdue) return 1;
+          
+          // Then by priority
+          final priorityCompare = b.priorityLevel.compareTo(a.priorityLevel);
+          if (priorityCompare != 0) return priorityCompare;
+          
+          // Finally by date
+          return a.date.compareTo(b.date);
+        });
         
         setState(() {
-          followupData = followupItems;
+          followupData = activeFollowupItems;
           isLoadingFollowups = false;
         });
         
-        debugPrint('✅ Dashboard followup data loaded: ${followupItems.length} items');
+        debugPrint('✅ Enhanced dashboard followup data processed:');
+        debugPrint('   Total active: ${activeFollowupItems.length}');
+        debugPrint('   Overdue: ${activeFollowupItems.where((item) => item.isOverdue).length}');
+        debugPrint('   Today: ${activeFollowupItems.where((item) => item.isToday).length}');
+        debugPrint('   Upcoming: ${activeFollowupItems.where((item) => item.isUpcoming).length}');
+        debugPrint('   High Priority: ${activeFollowupItems.where((item) => item.isHighPriority).length}');
       }
     } catch (e) {
-      debugPrint('❌ Error loading followup data for dashboard: $e');
+      debugPrint('❌ Error loading enhanced followup data for dashboard: $e');
       if (mounted) {
         setState(() {
           followupData = [];
@@ -687,15 +1045,40 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
             gradient: LinearGradient(colors: [AppColors.primary, AppColors.primaryDark]),
             borderRadius: BorderRadius.only(topLeft: Radius.circular(16), topRight: Radius.circular(16)),
           ),
-          child: const Row(
+          child: Row(
             children: [
-              CircleAvatar(
+              const CircleAvatar(
                 backgroundColor: Colors.white,
                 radius: 20,
                 child: Icon(Icons.person, color: AppColors.primary, size: 24),
               ),
-              SizedBox(width: 12),
-              Text('Profile Information', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text(
+                  'Profile Information', 
+                  style: TextStyle(
+                    color: Colors.white, 
+                    fontSize: 18, 
+                    fontWeight: FontWeight.bold
+                  )
+                ),
+              ),
+              // ADDED: Close icon button matching call list style
+              GestureDetector(
+                onTap: () => Navigator.pop(context),
+                child: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.2),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.close,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -708,35 +1091,29 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
               children: [
                 _buildProfileRow('Sales Person', dataService.salesPersonName ?? ''),
                 _buildProfileRow('Company Name', dataService.companyName ?? ''),
-                _buildProfileRow('Company Reference', dataService.companyRefId ?? ''),
                 _buildProfileRow('Branch', dataService.branchName ?? ''),
-                _buildProfileRow('User ID', dataService.userId ?? ''),
                 _buildProfileRow('User Name', dataService.userName ?? ''),
-                _buildProfileRow('Employee Reference', dataService.employeeRefId ?? ''),
               ],
             ),
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.w600)),
-          ),
-        ],
+        // REMOVED: Close button from actions since we now have the X icon
+        actions: const [],
       ),
     );
   }
+
 
   Widget _buildProfileRow(String label, String value) {
     final hasValue = value.isNotEmpty;
     
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 140,
+            width: 120,
             child: Text(
               '$label:',
               style: const TextStyle(
@@ -855,6 +1232,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     return 6;
   }
 
+  /// Enhanced modern reminder app bar with improved text readability
   Widget _buildModernReminderAppBar() {
     if (isLoadingFollowups && followupData.isEmpty) {
       return _buildLoadingReminderBar();
@@ -867,21 +1245,24 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
   }
 
   Widget _buildActiveReminderBar(ReminderAnalysis analysis) {
+    final styling = SmartReminderSystem.getPriorityBasedStyling(analysis);
+    
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: analysis.hasUrgentItems 
-            ? [const Color(0xFFFFF3E0), const Color(0xFFFFE0B2)] 
-            : [AppColors.surface, const Color(0xFFBBDEFB)],
+          colors: styling['backgroundColor'] as List<Color>,
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: (analysis.hasUrgentItems ? const Color(0xFFFFB74D) : AppColors.accent).withOpacity(0.3), width: 1.5),
+        border: Border.all(
+          color: styling['borderColor'] as Color, 
+          width: 1.5
+        ),
         boxShadow: [
           BoxShadow(
-            color: (analysis.hasUrgentItems ? AppColors.warning : AppColors.primary).withOpacity(0.1), 
+            color: (styling['primaryColor'] as Color).withOpacity(0.1), 
             blurRadius: 15, 
             offset: const Offset(0, 5)
           )
@@ -891,67 +1272,191 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
         borderRadius: BorderRadius.circular(20),
         child: BackdropFilter(
           filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ScaleTransition(
-                  scale: analysis.hasUrgentItems ? _pulseAnimation : const AlwaysStoppedAnimation(1.0),
-                  child: Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: analysis.hasUrgentItems 
-                          ? [const Color(0xFFEF5350), AppColors.warning] 
-                          : [AppColors.secondary, AppColors.primary]
+          child: InkWell(
+            onTap: () => Navigator.pushNamed(context, '/followupList'),
+            borderRadius: BorderRadius.circular(20),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ScaleTransition(
+                    scale: styling['showPulse'] 
+                      ? _pulseAnimation 
+                      : const AlwaysStoppedAnimation(1.0),
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: styling['primaryColor'] as Color,
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: [
+                          BoxShadow(
+                            color: (styling['primaryColor'] as Color).withOpacity(0.4), 
+                            blurRadius: 12, 
+                            offset: const Offset(0, 4)
+                          )
+                        ],
                       ),
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: [
-                        BoxShadow(
-                          color: (analysis.hasUrgentItems ? AppColors.error : AppColors.primary).withOpacity(0.4), 
-                          blurRadius: 12, 
-                          offset: const Offset(0, 4)
-                        )
+                      child: Icon(
+                        styling['iconData'] as IconData, 
+                        color: Colors.white, 
+                        size: 24
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _getReminderTitle(analysis),
+                          style: TextStyle(
+                            fontSize: 16, 
+                            fontWeight: FontWeight.w800, 
+                            color: styling['textColor'] as Color, // IMPROVED: High contrast text
+                          ),
+                        ),
+                        const SizedBox(height: 4), 
+                        Text(
+                          SmartReminderSystem.generateReminderMessage(analysis), 
+                          style: TextStyle(
+                            fontSize: 13, 
+                            fontWeight: FontWeight.w600, // IMPROVED: Bolder text
+                            color: styling['messageTextColor'] as Color, // IMPROVED: High contrast message text
+                          )
+                        ),
+                        if (analysis.critical.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          _buildPriorityBreakdown(analysis),
+                        ],
+                        if (analysis.overdue.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          _buildQuickFollowupPreview(analysis.overdue.take(2).toList(), 'Overdue', AppColors.overdueText),
+                        ] else if (analysis.today.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          _buildQuickFollowupPreview(analysis.today.take(2).toList(), 'Today', AppColors.todayText),
+                        ],
                       ],
                     ),
-                    child: Icon(
-                      analysis.hasUrgentItems ? Icons.notifications_active_rounded : Icons.schedule_rounded, 
-                      color: Colors.white, 
-                      size: 24
-                    ),
                   ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        analysis.hasUrgentItems ? '🚨 Urgent Reminders' : '📅 Upcoming Tasks',
-                        style: TextStyle(
-                          fontSize: 16, 
-                          fontWeight: FontWeight.w800, 
-                          color: analysis.hasUrgentItems ? const Color(0xFFBF360C) : AppColors.primaryDark
-                        ),
-                      ),
-                      const SizedBox(height: 4), 
-                      Text(
-                        SmartReminderSystem.generateReminderMessage(analysis), 
-                        style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)
-                      ),
-                    ],
+                  _buildReminderActionButton(
+                    Icons.visibility_rounded, 
+                    styling['primaryColor'] as Color, 
+                    () => Navigator.pushNamed(context, '/followupList')
                   ),
-                ),
-                _buildReminderActionButton(
-                  Icons.visibility_rounded, 
-                  analysis.hasUrgentItems ? AppColors.error : AppColors.primary, 
-                  () => Navigator.pushNamed(context, '/followupList')
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildQuickFollowupPreview(List<FollowupItem> items, String category, Color categoryColor) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.85), // IMPROVED: Better background for readability
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: categoryColor.withOpacity(0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '$category:',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: categoryColor, // IMPROVED: Category-specific color
+            ),
+          ),
+          const SizedBox(height: 4),
+          ...items.map((item) => Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Row(
+              children: [
+                Container(
+                  width: 4,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: item.isHighPriority ? AppColors.error : categoryColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    item.clientName,
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: AppColors.textPrimary, // IMPROVED: Dark text for better readability
+                      fontWeight: FontWeight.w600, // IMPROVED: Bolder text
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (item.isHighPriority)
+                  const Icon(
+                    Icons.priority_high,
+                    size: 12,
+                    color: AppColors.error,
+                  ),
+              ],
+            ),
+          )),
+        ],
+      ),
+    );
+  }
+
+  String _getReminderTitle(ReminderAnalysis analysis) {
+    switch (analysis.urgencyLevel) {
+      case UrgencyLevel.critical:
+        return '🚨 Critical Follow-ups';
+      case UrgencyLevel.high:
+        return '⚠️ Urgent Follow-ups';
+      case UrgencyLevel.medium:
+        return '📋 Follow-ups Due';
+      case UrgencyLevel.low:
+        return '📅 Today\'s Tasks';
+      case UrgencyLevel.none:
+        return '✅ All Clear';
+    }
+  }
+
+  Widget _buildPriorityBreakdown(ReminderAnalysis analysis) {
+    final highPriorityOverdue = analysis.overdue.where((f) => f.priority.toLowerCase() == 'high').length;
+    final highPriorityToday = analysis.today.where((f) => f.priority.toLowerCase() == 'high').length;
+    
+    if (highPriorityOverdue == 0 && highPriorityToday == 0) return const SizedBox.shrink();
+    
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.9), // IMPROVED: Better background
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.error.withOpacity(0.4)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.priority_high, size: 12, color: AppColors.error),
+          const SizedBox(width: 4),
+          Text(
+            '${highPriorityOverdue + highPriorityToday} high priority',
+            style: const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700, // IMPROVED: Bolder text
+              color: AppColors.error, // IMPROVED: Dark red for better contrast
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -986,7 +1491,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
               children: [
                 Text('⏳ Loading Reminders', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF4A148C))),
                 SizedBox(height: 4),
-                Text('Checking for pending follow-ups...', style: TextStyle(fontSize: 13, color: Color(0xFF6A1B9A), fontWeight: FontWeight.w500)),
+                Text('Checking for pending follow-ups...', style: TextStyle(fontSize: 13, color: Color(0xFF6A1B9A), fontWeight: FontWeight.w600)),
               ],
             ),
           ),
@@ -1005,37 +1510,41 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
         border: Border.all(color: AppColors.success.withOpacity(0.3), width: 1.5),
         boxShadow: [BoxShadow(color: AppColors.success.withOpacity(0.1), blurRadius: 15, offset: const Offset(0, 5))],
       ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(colors: [Color(0xFF66BB6A), AppColors.success]),
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [BoxShadow(color: AppColors.success.withOpacity(0.4), blurRadius: 8, offset: const Offset(0, 3))],
+      child: InkWell(
+        onTap: () => Navigator.pushNamed(context, '/followupList'),
+        borderRadius: BorderRadius.circular(20),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(colors: [Color(0xFF66BB6A), AppColors.success]),
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [BoxShadow(color: AppColors.success.withOpacity(0.4), blurRadius: 8, offset: const Offset(0, 3))],
+              ),
+              child: const Icon(Icons.check_circle_outline_rounded, color: Colors.white, size: 24),
             ),
-            child: const Icon(Icons.check_circle_outline_rounded, color: Colors.white, size: 24),
-          ),
-          const SizedBox(width: 16),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('✨ All Clear!', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF2E7D32))),
-                SizedBox(height: 4),
-                Text('No urgent follow-ups today.', style: TextStyle(fontSize: 13, color: Color(0xFF388E3C), fontWeight: FontWeight.w500)),
-              ],
+            const SizedBox(width: 16),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('✨ All Clear!', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF2E7D32))),
+                  SizedBox(height: 4),
+                  Text('No urgent follow-ups today. Great work!', style: TextStyle(fontSize: 13, color: Color(0xFF388E3C), fontWeight: FontWeight.w600)),
+                ],
+              ),
             ),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pushNamed(context, '/followupList'),
-            style: TextButton.styleFrom(
-              backgroundColor: const Color(0xFFA5D6A7), 
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))
+            TextButton(
+              onPressed: () => Navigator.pushNamed(context, '/followupList'),
+              style: TextButton.styleFrom(
+                backgroundColor: const Color(0xFFA5D6A7), 
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))
+              ),
+              child: const Text('View All', style: TextStyle(color: Color(0xFF2E7D32), fontWeight: FontWeight.w600)),
             ),
-            child: const Text('View All', style: TextStyle(color: Color(0xFF2E7D32), fontWeight: FontWeight.w600)),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1445,7 +1954,8 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     if (isWeeklyView) {
       if(_currentWeekIndex >= 1000) return;
       _weeklyPageController.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
-    } else {
+    }
+    else {
       if(_currentMonthIndex >= 1000) return;
       _monthlyPageController.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
     }
@@ -1570,6 +2080,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
     });
   }
 
+  /// FIXED: Enhanced dashboard refresh using the correct DataService methods
   Future<void> _refreshDashboard() async {
     if (isRefreshing) return;
     
@@ -1583,13 +2094,12 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
         if (_isOnline) {
           final dataService = Provider.of<DataService>(context, listen: false);
           
-          debugPrint('🔄 Refreshing dashboard with enhanced methods...');
+          debugPrint('🔄 Enhanced dashboard refresh using updated DataService...');
           
-          await dataService.smartRefresh(
-            forceAll: false,
-            specificSections: ['calls', 'followups'],
-          );
+          // FIXED: Use the correct method name from DataService
+          await dataService.refreshDashboard(force: true);
           
+          // Reload dashboard data
           await Future.wait([
             _loadUserData(), 
             _loadFollowupData(), 
@@ -1600,7 +2110,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
             await _loadCallDetailsForDate(_selectedDate!);
           }
           
-          debugPrint('✅ Dashboard refresh completed successfully');
+          debugPrint('✅ Enhanced dashboard refresh completed successfully');
           
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
@@ -1642,7 +2152,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
           }
         }
       } catch (e) {
-        debugPrint('❌ Dashboard refresh failed: $e');
+        debugPrint('❌ Enhanced dashboard refresh failed: $e');
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -1881,6 +2391,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
       ),
     );
   }
+
   Widget _buildEmptyCallState() {
     return Container(
       padding: const EdgeInsets.all(32),
@@ -2064,6 +2575,13 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
       builder: (context) => AlertDialog(
         backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(Icons.logout, color: AppColors.error, size: 24),
+            const SizedBox(width: 12),
+            const Text('Logout', style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold)),
+          ],
+        ),
         content: const Text('Are you sure you want to logout?', style: TextStyle(color: AppColors.textPrimary, fontSize: 16)),
         actions: [
           TextButton(
@@ -2074,6 +2592,7 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
             onPressed: () async {
               Navigator.pop(context);
               
+              // Use the enhanced DataService clearAllData method
               await dataService.clearAllData();
               
               if (mounted) Navigator.pushReplacementNamed(context, '/login');
@@ -2093,6 +2612,118 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
   void _navigateTo(BuildContext context, String routeName) {
     Navigator.pop(context);
     Navigator.pushNamed(context, routeName);
+  }
+
+  /// Enhanced dashboard statistics section
+  Widget _buildDashboardStatsSection() {
+    if (followupData.isEmpty && callData.isEmpty) return const SizedBox.shrink();
+    
+    final analysis = SmartReminderSystem.analyzeReminders(followupData);
+    final todayCallCount = callData.where((call) => call.isToday).fold<int>(0, (sum, call) => sum + call.calls);
+    final weeklyCallTotal = callData.fold<int>(0, (sum, call) => sum + call.calls);
+    
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.cardBorder, width: 1.5),
+        boxShadow: [BoxShadow(color: AppColors.accent.withOpacity(0.2), blurRadius: 10, offset: const Offset(0, 4))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Quick Stats',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _buildStatCard(
+                  'Today\'s Calls',
+                  todayCallCount.toString(),
+                  Icons.phone_in_talk,
+                  AppColors.primary,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _buildStatCard(
+                  'Weekly Total',
+                  weeklyCallTotal.toString(),
+                  Icons.trending_up,
+                  AppColors.success,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _buildStatCard(
+                  'Urgent Tasks',
+                  analysis.urgentCount.toString(),
+                  Icons.priority_high,
+                  analysis.hasUrgentItems ? AppColors.error : AppColors.success,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _buildStatCard(
+                  'Total Tasks',
+                  analysis.totalActiveItems.toString(),
+                  Icons.assignment,
+                  AppColors.warning,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatCard(String title, String value, IconData icon, Color color) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withOpacity(0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 16, color: color),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w600),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -2211,9 +2842,15 @@ class _DashboardPageState extends State<DashboardPage> with TickerProviderStateM
                 ),
               ),
               const SizedBox(height: 15),
+              // Enhanced reminder app bar with better text readability
               _buildModernReminderAppBar(),
               const SizedBox(height: 20),
               _buildQuickActionsSection(width, crossAxisCount, iconSize, items),
+              
+              // Optional: Add dashboard stats section
+              if (hasDataLoaded && (followupData.isNotEmpty || callData.isNotEmpty))
+                _buildDashboardStatsSection(),
+              
               const SizedBox(height: 25),
               if (!hasDataLoaded)
                 const Center(

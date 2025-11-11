@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:geolocator/geolocator.dart';
@@ -20,15 +21,15 @@ class _CallEntryPageState extends State<CallEntryPage> {
   final Map<String, TextEditingController> controllers = {};
   final TextEditingController phoneController = TextEditingController();
   final Set<String> errorFields = {};
-  final Map<String, String> fieldErrors = {}; 
+  final Map<String, String> fieldErrors = {};
   bool isLoading = true;
   bool isLoadingCallActivities = true;
   String fullPhoneNumber = "";
   
-  // *** UPDATED: Client LOV Integration ***
-  List<Map<String, dynamic>> clientLovList = [];
+  // *** Client List Integration ***
+  List<Map<String, dynamic>> clientList = [];
   Map<String, dynamic>? selectedClient;
-  bool isLoadingClientLov = false;
+  bool isLoadingClients = false;
 
   final Map<String, dynamic> callBodyTemplate = {
     "client_name": "",
@@ -67,37 +68,69 @@ class _CallEntryPageState extends State<CallEntryPage> {
   void initState() {
     super.initState();
     _initializeControllers();
-    _initLocation();
-    _loadClientLov(); // Load Client LOV instead of regular clients
-    _loadCallActivities();
+    _checkSessionAndInitialize();
     controllers['call_date']?.text =
         DateFormat('dd-MMM-yy').format(DateTime.now()).toUpperCase();
   }
 
+  // *** ENHANCED: Session validation on page load ***
+  Future<void> _checkSessionAndInitialize() async {
+    final dataService = widget.dataService;
+    await dataService.loadSession();
+    
+    debugPrint('=== CALL ENTRY PAGE SESSION CHECK ===');
+    debugPrint('Session valid: ${dataService.hasValidSession}');
+    debugPrint('Employee ID: ${dataService.empSalespersonId}');
+    
+    if (!dataService.hasValidSession) {
+      debugPrint('❌ No valid session found - redirecting to login');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Please login to continue'),
+            backgroundColor: Colors.orange,
+            duration: Duration(seconds: 2),
+          ),
+        );
+        Navigator.pushReplacementNamed(context, '/login');
+      }
+      return;
+    }
+    
+    // Initialize data only if session is valid
+    _initLocation();
+    _loadClients();
+    _loadCallActivities();
+  }
+
   void _initializeControllers() {
+    for (var c in controllers.values) {
+      c.dispose();
+    }
+    controllers.clear();
+
     for (var key in callBodyTemplate.keys) {
       controllers[key] = TextEditingController();
     }
+
     setState(() => isLoading = false);
   }
   
   String? _validateField(String fieldKey, String value) {
     if (mandatoryFields.contains(fieldKey)) {
       if (fieldKey == 'client_contact_no') {
-        if (phoneController.text.trim().isEmpty) {
+        String cleanPhone = phoneController.text.trim().replaceAll(RegExp(r'[^\d]'), '');
+        if (cleanPhone.isEmpty) {
           return 'Client Contact Number is required';
         }
-        String cleanPhone = phoneController.text.trim().replaceAll(RegExp(r'[^\d]'), '');
-        if (cleanPhone.length < 10) {
+        if (cleanPhone.length != 10) {
           return 'Please enter a valid 10-digit phone number';
-        }
-        if (cleanPhone.length > 10 && !cleanPhone.startsWith('91')) {
-          return 'Please enter a valid phone number';
         }
       } else if (value.trim().isEmpty) {
         return '${fieldLabels[fieldKey]} is required';
       }
     }
+    
     switch (fieldKey) {
       case 'sales_person_remarks':
         if (value.trim().isEmpty) {
@@ -118,8 +151,9 @@ class _CallEntryPageState extends State<CallEntryPage> {
       case 'client_name':
         if (value.trim().isEmpty) {
           return 'Please select a client';
-        }
+        } 
         break;
+        
       case 'call_activity':
         if (value.trim().isEmpty) {
           return 'Please select a call activity';
@@ -180,15 +214,11 @@ class _CallEntryPageState extends State<CallEntryPage> {
       
       if (apiData.isNotEmpty) {
         debugPrint('First activity structure: ${apiData.first}');
-        debugPrint('Sample display name: ${apiData.first['sca_display_name']}');
-        debugPrint('Sample return value: ${apiData.first['sca_return_value']}');
         
         setState(() {
           callActivityOptions = apiData.map<Map<String, String>>((item) {
             final displayName = item['sca_display_name']?.toString() ?? 'N/A';
             final returnValue = item['sca_return_value']?.toString() ?? 'N/A';
-            
-            debugPrint('Mapping: $displayName -> $returnValue');
             
             return {
               'display': displayName,
@@ -244,48 +274,107 @@ class _CallEntryPageState extends State<CallEntryPage> {
     }
   }
 
-  // *** NEW: Load Client LOV Data ***
-  Future<void> _loadClientLov() async {
-    setState(() => isLoadingClientLov = true);
+  // *** CORRECTED: Client loading with proper Ref_id handling ***
+  Future<void> _loadClients() async {
+    setState(() => isLoadingClients = true);
     
     try {
       final dataService = widget.dataService;
       await dataService.loadSession();
       
-      debugPrint('=== STARTING CLIENT LOV LOAD ===');
+      debugPrint('=== STARTING CLIENT LIST LOAD ===');
       debugPrint('Session valid: ${dataService.hasValidSession}');
       
-      final lovData = await dataService.getClientListLov();
+      if (!dataService.hasValidSession) {
+        debugPrint('❌ Invalid session - cannot load clients');
+        setState(() => isLoadingClients = false);
+        return;
+      }
       
-      debugPrint('=== CLIENT LOV API RESPONSE ===');
-      debugPrint('Total clients received: ${lovData.length}');
+      final clientData = await dataService.getClients();
       
-      if (lovData.isNotEmpty) {
-        debugPrint('First client structure: ${lovData.first}');
-        debugPrint('Sample client name: ${lovData.first['Client_name'] ?? lovData.first['client_name']}');
-        debugPrint('Sample client ID: ${lovData.first['client_id']}');
+      debugPrint('=== CLIENT LIST API RESPONSE ===');
+      debugPrint('Total clients received: ${clientData.length}');
+      
+      if (clientData.isNotEmpty) {
+        debugPrint('First client structure: ${clientData.first}');
+        debugPrint('Sample client name: ${clientData.first['Client']}');
+        debugPrint('Sample Ref_id from API: ${clientData.first['Ref_id']}');
+        debugPrint('Sample mobile: ${clientData.first['mobile']}');
+        debugPrint('Sample phone: ${clientData.first['phone']}');
         
         setState(() {
-          clientLovList = lovData.map((item) {
-            return {
-              'client_id': item['client_id'],
-              'client_name': item['Client_name'] ?? item['client_name'] ?? 'N/A',
+          clientList = clientData.map<Map<String, dynamic>>((item) {
+            // *** CORRECTED: Map client data properly ***
+            String clientName = item['Client']?.toString() ?? 'N/A';
+            String refId = item['Ref_id']?.toString() ?? '';
+            
+            // Handle phone numbers (remove country codes and clean)
+            String mobile = _cleanPhoneFromAPI(item['mobile']?.toString() ?? '');
+            String phone = _cleanPhoneFromAPI(item['phone']?.toString() ?? '');
+            
+            // Build address from available fields (handling nulls properly)
+            List<String> addressParts = [];
+            
+            // Add non-null address components
+            if (item['door_no'] != null && item['door_no'].toString().trim().isNotEmpty) {
+              addressParts.add(item['door_no'].toString().trim());
+            }
+            if (item['building'] != null && item['building'].toString().trim().isNotEmpty) {
+              addressParts.add(item['building'].toString().trim());
+            }
+            if (item['street'] != null && item['street'].toString().trim().isNotEmpty) {
+              addressParts.add(item['street'].toString().trim());
+            }
+            if (item['area'] != null && item['area'].toString().trim().isNotEmpty) {
+              addressParts.add(item['area'].toString().trim());
+            }
+            if (item['city'] != null && item['city'].toString().trim().isNotEmpty) {
+              addressParts.add(item['city'].toString().trim());
+            }
+            if (item['state'] != null && item['state'].toString().trim().isNotEmpty) {
+              addressParts.add(item['state'].toString().trim());
+            }
+            if (item['zip_code'] != null && item['zip_code'].toString().trim().isNotEmpty) {
+              addressParts.add(item['zip_code'].toString().trim());
+            }
+            if (item['Country'] != null && item['Country'].toString().trim().isNotEmpty) {
+              addressParts.add(item['Country'].toString().trim());
+            }
+            
+            return <String, dynamic>{
+              'client_name': clientName,
+              'Ref_id': refId, // ✅ Keep original field name for mapping to client_id
+              'mobile': mobile,
+              'phone': phone,
+              'email': item['email']?.toString() ?? '',
+              'full_address': addressParts.join(', '),
+              'door_no': item['door_no']?.toString() ?? '',
+              'building': item['building']?.toString() ?? '',
+              'street': item['street']?.toString() ?? '',
+              'area': item['area']?.toString() ?? '',
+              'city': item['city']?.toString() ?? '',
+              'state': item['state']?.toString() ?? '',
+              'zip_code': item['zip_code']?.toString() ?? '',
+              'country': item['Country']?.toString() ?? '',
               'original_data': item,
             };
           }).where((client) => 
-            client['client_name'].toString() != 'N/A' && 
-            client['client_id'] != null
+            client['client_name'] != 'N/A' && 
+            client['client_name']!.toString().isNotEmpty &&
+            client['Ref_id']!.toString().isNotEmpty
           ).toList();
-          isLoadingClientLov = false;
+          isLoadingClients = false;
         });
         
-        debugPrint('✅ Successfully loaded ${clientLovList.length} clients from LOV');
+        debugPrint('✅ Successfully loaded ${clientList.length} clients from API');
+        debugPrint('First processed client: ${clientList.isNotEmpty ? clientList.first : 'None'}');
         
       } else {
-        debugPrint('⚠️ No clients found in LOV API response');
+        debugPrint('⚠️ No clients found in API response');
         setState(() {
-          clientLovList = [];
-          isLoadingClientLov = false;
+          clientList = [];
+          isLoadingClients = false;
         });
         
         if (mounted) {
@@ -300,12 +389,12 @@ class _CallEntryPageState extends State<CallEntryPage> {
       }
       
     } catch (e, stackTrace) {
-      debugPrint('❌ Error loading client LOV: $e');
+      debugPrint('❌ Error loading client list: $e');
       debugPrint('Stack trace: $stackTrace');
       
       setState(() {
-        clientLovList = [];
-        isLoadingClientLov = false;
+        clientList = [];
+        isLoadingClients = false;
       });
       
       if (mounted) {
@@ -317,7 +406,7 @@ class _CallEntryPageState extends State<CallEntryPage> {
             action: SnackBarAction(
               label: 'Retry',
               textColor: Colors.white,
-              onPressed: _loadClientLov,
+              onPressed: _loadClients,
             ),
           ),
         );
@@ -325,30 +414,153 @@ class _CallEntryPageState extends State<CallEntryPage> {
     }
   }
 
-  Future<void> _initLocation() async {
-    PermissionStatus status = await Permission.location.status;
-    if (!status.isGranted) status = await Permission.location.request();
-    if (!status.isGranted) return;
-
-    bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) {
-      await Geolocator.openLocationSettings();
-      return;
+  // *** CORRECTED: Helper method to clean phone numbers from API ***
+  String _cleanPhoneFromAPI(String phone) {
+    if (phone.isEmpty || phone == 'null' || phone == '00') return '';
+    
+    // Remove all non-digits
+    String cleaned = phone.replaceAll(RegExp(r'[^\d]'), '');
+    
+    // Remove country codes (91 for India, 971 for UAE, etc.)
+    if (cleaned.startsWith('91') && cleaned.length > 10) {
+      cleaned = cleaned.substring(2);
+    } else if (cleaned.startsWith('971') && cleaned.length > 10) {
+      cleaned = cleaned.substring(3);
     }
+    
+    // Take only first 10 digits if longer (for Indian numbers)
+    if (cleaned.length > 10) {
+      cleaned = cleaned.substring(0, 10);
+    }
+    
+    // Validate length (should be 9-10 digits)
+    if (cleaned.length < 9) return '';
+    
+    return cleaned;
+  }
+
+  /// Shows a prominent disclosure dialog to the user.
+  /// Returns `true` if the user accepts, `false` otherwise.
+  Future<bool> _showLocationDisclosure(BuildContext context) async {
+    // Use 'await' to wait for the dialog to be closed.
+    final result = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false, // User must make a choice
+      builder: (context) => AlertDialog(
+        title: const Text("Background Location Access"),
+        content: const Text(
+          "Fresa Sales collects location data to automatically tag your call entries with accurate coordinates. This feature works even when the app is in the background or closed.\n\nThis data is essential for logging sales activities and will not be used for any other purpose."
+        ),
+        actions: [
+          TextButton(
+            child: const Text("DECLINE"),
+            onPressed: () => Navigator.of(context).pop(false), // Return false when declined
+          ),
+          ElevatedButton(
+            child: const Text("ACCEPT"),
+            onPressed: () => Navigator.of(context).pop(true), // Return true when accepted
+          ),
+        ],
+      ),
+    );
+
+    // If the dialog is dismissed somehow without a choice, default to false.
+    return result ?? false;
+  }
+
+  // UPDATED METHOD with Prominent Disclosure Logic
+  Future<void> _initLocation() async {
+    if (!mounted) return;
 
     try {
-      Position position = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
-      );
-      controllers["latitude"]?.text = position.latitude.toString();
-      controllers["longitude"]?.text = position.longitude.toString();
-      debugPrint('✅ Location obtained: ${position.latitude}, ${position.longitude}');
+      // 1. Check the current permission status
+      PermissionStatus status = await Permission.location.status;
+
+      // 2. If permission is denied, show the disclosure dialog first
+      if (status.isDenied) {
+        // Show the prominent disclosure and wait for the user's choice
+        final bool userAccepted = await _showLocationDisclosure(context);
+
+        // If the user did not accept, do not proceed with the permission request.
+        if (!userAccepted) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Location permission is required to log call entries.'),
+                backgroundColor: Colors.orange,
+              ),
+            );
+          }
+          return; // Exit the function
+        }
+        
+        // 3. If the user accepted the disclosure, THEN request the permission.
+        status = await Permission.location.request();
+      }
+      
+      // 4. Handle permanently denied status (guide user to settings)
+      if (status.isPermanentlyDenied) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text('Location permission is permanently denied. Please enable it from app settings.'),
+              action: SnackBarAction(
+                label: 'Settings',
+                onPressed: openAppSettings,
+              ),
+            ),
+          );
+        }
+        return;
+      }
+
+      // 5. If permission is granted, proceed to get the location
+      if (status.isGranted) {
+        bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+        if (!serviceEnabled) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Please enable location services on your device.')),
+            );
+            await Geolocator.openLocationSettings();
+          }
+          return;
+        }
+
+        try {
+          Position position = await Geolocator.getCurrentPosition(
+            desiredAccuracy: LocationAccuracy.high,
+            timeLimit: const Duration(seconds: 10),
+          );
+          
+          if (mounted) {
+            controllers["latitude"]?.text = position.latitude.toStringAsFixed(6);
+            controllers["longitude"]?.text = position.longitude.toStringAsFixed(6);
+            debugPrint('✅ Location obtained: ${position.latitude}, ${position.longitude}');
+          }
+        } catch (e) {
+          debugPrint("❌ Location Error: $e");
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: const Text('Could not get your current location. Please try again.'),
+                action: SnackBarAction(
+                  label: 'Retry',
+                  onPressed: _initLocation,
+                ),
+              ),
+            );
+          }
+        }
+      }
     } catch (e) {
-      debugPrint("❌ Location Error: $e");
+      debugPrint('❌ Location initialization error: $e');
     }
   }
 
   Future<void> _pickDate(String key) async {
+    if (!mounted) return;
+
     DateTime initialDate = DateTime.now();
     DateTime? pickedDate = await showDatePicker(
       context: context,
@@ -370,7 +582,7 @@ class _CallEntryPageState extends State<CallEntryPage> {
       },
     );
 
-    if (pickedDate != null) {
+    if (pickedDate != null && mounted) {
       String formattedDate = DateFormat('dd-MMM-yy').format(pickedDate).toUpperCase();
       controllers[key]?.text = formattedDate;
       _validateFieldRealTime(key, formattedDate);
@@ -379,7 +591,114 @@ class _CallEntryPageState extends State<CallEntryPage> {
 
   bool isError(String key) => errorFields.contains(key);
 
-  // *** UPDATED: Add Call with Client Validation ***
+  // *** CORRECTED: Auto-fill with proper Ref_id handling ***
+  void _onClientSelected(String? selectedClientName) {
+    if (selectedClientName == null || selectedClientName.isEmpty) return;
+
+    debugPrint('=== CLIENT SELECTION ===');
+    debugPrint('Selected client name: $selectedClientName');
+
+    // Find the selected client data
+    Map<String, dynamic>? clientData;
+    try {
+      for (var client in clientList) {
+        if (client['client_name']?.toString() == selectedClientName) {
+          clientData = client;
+          break;
+        }
+      }
+    } catch (e) {
+      debugPrint('❌ Error finding client: $e');
+      return;
+    }
+
+    if (clientData == null) {
+      debugPrint('⚠️ Client not found: $selectedClientName');
+      return;
+    }
+
+    debugPrint('✅ Found client data: $clientData');
+    debugPrint('Ref_id (will be sent as client_id to database): ${clientData['Ref_id']}');
+
+    // Get phone number (prefer mobile, fallback to phone)
+    String contactPhone = '';
+    String? mobile = clientData['mobile']?.toString();
+    String? phone = clientData['phone']?.toString();
+    
+    if (mobile != null && mobile.isNotEmpty && mobile != 'null' && mobile != '00') {
+      contactPhone = mobile;
+    } else if (phone != null && phone.isNotEmpty && phone != 'null' && phone != '00') {
+      contactPhone = phone;
+    }
+
+    // Use the pre-built full address
+    String address = clientData['full_address']?.toString().toUpperCase() ?? '';
+
+    setState(() {
+      selectedClient = clientData;
+      controllers['client_name']?.text = selectedClientName.toUpperCase();
+
+      // Leave Contact Name BLANK as requested
+      controllers['client_contact_name']?.text = '';
+      
+      // Auto-fill address and phone
+      controllers['client_address']?.text = address;
+      
+      if (contactPhone.isNotEmpty) {
+        phoneController.text = contactPhone;
+        fullPhoneNumber = "+91$contactPhone"; // Default to India code
+        debugPrint('✅ Auto-filled phone: $contactPhone');
+      } else {
+        phoneController.clear();
+        fullPhoneNumber = "";
+        debugPrint('⚠️ No valid phone number found for client');
+      }
+
+      debugPrint('✅ Client Contact Name left BLANK as requested');
+      debugPrint('✅ Auto-filled address: $address');
+
+      // Clear errors for client_name
+      _clearFieldError('client_name');
+      if (contactPhone.isNotEmpty) {
+        _clearFieldError('client_contact_no');
+      }
+    });
+
+    // Validate auto-filled fields after a short delay
+    Future.delayed(const Duration(milliseconds: 100), () {
+      if (mounted) {
+        _validateFieldRealTime('client_name', selectedClientName);
+        if (phoneController.text.isNotEmpty) {
+          _validateFieldRealTime('client_contact_no', phoneController.text);
+        }
+      }
+    });
+
+    // Show success message
+    if (mounted) {
+      String message = 'Client "$selectedClientName" selected';
+      if (contactPhone.isNotEmpty || address.isNotEmpty) {
+        message += ' and details auto-filled';
+      }
+      
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: Colors.green,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  void _clearFieldError(String fieldKey) {
+    setState(() {
+      errorFields.remove(fieldKey);
+      fieldErrors.remove(fieldKey);
+    });
+  }
+
+  // *** CORRECTED: Add Call with proper client_id mapping from Ref_id ***
   Future<void> _addCall() async {
     bool hasValidationErrors = false;
     
@@ -417,7 +736,35 @@ class _CallEntryPageState extends State<CallEntryPage> {
 
     final dataService = widget.dataService;
     
-    // *** UPDATED: Include client_id in payload if available ***
+    // *** ENHANCED: Verify session before submission ***
+    debugPrint('=== SESSION VERIFICATION BEFORE CALL SUBMISSION ===');
+    await dataService.loadSession();
+    debugPrint('Session valid after reload: ${dataService.hasValidSession}');
+    debugPrint('Employee ID: ${dataService.empSalespersonId}');
+    
+    if (!dataService.hasValidSession) {
+      debugPrint('❌ Session is invalid - redirecting to login');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Row(
+            children: [
+              Icon(Icons.warning, color: Colors.white),
+              SizedBox(width: 8),
+              Expanded(child: Text('Session expired. Please login again.')),
+            ],
+          ),
+          backgroundColor: Colors.orange,
+          duration: Duration(seconds: 3),
+        ),
+      );
+      
+      // Redirect to login
+      if (mounted) {
+        Navigator.pushReplacementNamed(context, '/login');
+      }
+      return;
+    }
+    
     final Map<String, dynamic> payload = {
       'call_date': controllers['call_date']!.text,
       'call_activity': controllers['call_activity']!.text,
@@ -431,22 +778,40 @@ class _CallEntryPageState extends State<CallEntryPage> {
       'emp_salesperson_id': dataService.empSalespersonId ?? '',
     };
 
-    // Add client_id if a client was selected from LOV
-    if (selectedClient != null && selectedClient!['client_id'] != null) {
-      payload['client_id'] = selectedClient!['client_id'];
-      debugPrint('✅ Including client_id in payload: ${selectedClient!['client_id']}');
+    // *** CORRECTED: Map Ref_id to client_id field ***
+    if (selectedClient != null && selectedClient!['Ref_id']?.toString().isNotEmpty == true) {
+      String refId = selectedClient!['Ref_id'].toString();
+      payload['client_id'] = refId; // ✅ Use client_id field with Ref_id value
+      debugPrint('✅ Including client_id with Ref_id value: "$refId"');
+    } else {
+      debugPrint('⚠️ No Ref_id available');
+      debugPrint('Selected client: $selectedClient');
+      debugPrint('Client name from controller: "${controllers['client_name']?.text}"');
+      
+      // Show warning to user but allow submission
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Row(
+            children: [
+              Icon(Icons.warning, color: Colors.white),
+              SizedBox(width: 8),
+              Expanded(child: Text('Please select a client from the dropdown list for better data tracking.')),
+            ],
+          ),
+          backgroundColor: Colors.orange,
+          duration: Duration(seconds: 3),
+        ),
+      );
     }
 
-    debugPrint('=== CALL SUBMISSION PAYLOAD ===');
+    debugPrint('=== CORRECTED CALL SUBMISSION PAYLOAD ===');
     debugPrint('Session valid: ${dataService.hasValidSession}');
-    debugPrint('Employee ID: ${dataService.empSalespersonId}');
-    debugPrint('client_contact_no: "${payload['client_contact_no']}"');
-    debugPrint('phoneController.text: "${phoneController.text}"');
-    debugPrint('call_activity: "${payload['call_activity']}"');
-    debugPrint('sales_person_remarks: "${payload['sales_person_remarks']}"');
-    debugPrint('client_id: "${payload['client_id'] ?? 'Not provided'}"');
+    debugPrint('Employee ID: "${dataService.empSalespersonId}"');
+    debugPrint('client_id (using Ref_id): "${payload['client_id'] ?? 'NOT PROVIDED'}"');
+    debugPrint('Client name: "${payload['client_name']}"');
+    debugPrint('Payload keys: ${payload.keys.toList()}');
     debugPrint('Full payload: $payload');
-    debugPrint('===============================');
+    debugPrint('=========================================');
 
     setState(() => isLoading = true);
     
@@ -476,11 +841,23 @@ class _CallEntryPageState extends State<CallEntryPage> {
         debugPrint('❌ Call submission failed: ${result['message']}');
         String errorMessage = result['message'] ?? 'Failed to save call';
         
-        // Handle specific error types
-        if (result['type'] == 'session_error') {
+        // *** ENHANCED: Better error handling ***
+        if (result['type'] == 'session_error' || 
+            result['message']?.toString().toLowerCase().contains('unauthorized') == true ||
+            result['message']?.toString().toLowerCase().contains('session') == true) {
           errorMessage = 'Session expired. Please login again.';
+          
+          // Auto-redirect to login on session error
+          Future.delayed(const Duration(seconds: 2), () {
+            if (mounted) {
+              Navigator.pushReplacementNamed(context, '/login');
+            }
+          });
+          
         } else if (result['type'] == 'validation_error') {
           errorMessage = 'Validation error: ${result['message']}';
+        } else if (result['message']?.toString().toLowerCase().contains('client') == true) {
+          errorMessage = 'Client reference not found. Please select a client from the dropdown and try again.';
         }
         
         ScaffoldMessenger.of(context).showSnackBar(
@@ -494,12 +871,14 @@ class _CallEntryPageState extends State<CallEntryPage> {
             ),
             backgroundColor: Colors.red,
             behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 4),
-            action: SnackBarAction(
-              label: 'Retry',
-              textColor: Colors.white,
-              onPressed: _addCall,
-            ),
+            duration: const Duration(seconds: 5),
+            action: result['message']?.toString().toLowerCase().contains('client') == true 
+                ? null 
+                : SnackBarAction(
+                    label: 'Retry',
+                    textColor: Colors.white,
+                    onPressed: _addCall,
+                  ),
           ),
         );
       }
@@ -509,25 +888,50 @@ class _CallEntryPageState extends State<CallEntryPage> {
       debugPrint('❌ Add Call Exception: $e');
       debugPrint('Stack trace: $stackTrace');
       
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Row(
-            children: [
-              Icon(Icons.wifi_off, color: Colors.white),
-              SizedBox(width: 8),
-              Expanded(child: Text('Network error: Please check your connection')),
-            ],
+      // Check if it's a 401/session error
+      if (e.toString().contains('401') || e.toString().toLowerCase().contains('unauthorized')) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Row(
+              children: [
+                Icon(Icons.warning, color: Colors.white),
+                SizedBox(width: 8),
+                Expanded(child: Text('Session expired. Redirecting to login...')),
+              ],
+            ),
+            backgroundColor: Colors.orange,
+            behavior: SnackBarBehavior.floating,
+            duration: Duration(seconds: 3),
           ),
-          backgroundColor: Colors.red,
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 4),
-          action: SnackBarAction(
-            label: 'Retry',
-            textColor: Colors.white,
-            onPressed: _addCall,
+        );
+        
+        // Auto-redirect to login
+        Future.delayed(const Duration(seconds: 2), () {
+          if (mounted) {
+            Navigator.pushReplacementNamed(context, '/login');
+          }
+        });
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Row(
+              children: [
+                Icon(Icons.wifi_off, color: Colors.white),
+                SizedBox(width: 8),
+                Expanded(child: Text('Network error: Please check your connection and try again')),
+              ],
+            ),
+            backgroundColor: Colors.red,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 4),
+            action: SnackBarAction(
+              label: 'Retry',
+              textColor: Colors.white,
+              onPressed: _addCall,
+            ),
           ),
-        ),
-      );
+        );
+      }
     }
   }
 
@@ -586,8 +990,19 @@ class _CallEntryPageState extends State<CallEntryPage> {
 
   @override
   void dispose() {
-    for (var c in controllers.values) c.dispose();
-    phoneController.dispose();
+    errorFields.clear();
+    fieldErrors.clear();
+    
+    try {
+      for (var c in controllers.values) {
+        c.dispose();
+      }
+      controllers.clear();
+      phoneController.dispose();
+    } catch (e) {
+      debugPrint('Error disposing controllers: $e');
+    }
+
     super.dispose();
   }
 
@@ -774,7 +1189,7 @@ class _CallEntryPageState extends State<CallEntryPage> {
       );
     }
     
-    // *** UPDATED: Client Name Field as Dropdown like Call Activity ***
+    // Client Name Field - Shows only client names
     if (isClientNameField) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
@@ -792,9 +1207,9 @@ class _CallEntryPageState extends State<CallEntryPage> {
               ),
               style: const TextStyle(fontSize: 14, color: Color(0xFF212121)),
               dropdownColor: Colors.white,
-              items: isLoadingClientLov 
+              items: isLoadingClients 
                   ? []
-                  : clientLovList.map((Map<String, dynamic> client) {
+                  : clientList.map((Map<String, dynamic> client) {
                       return DropdownMenuItem<String>(
                         value: client['client_name']?.toString(),
                         child: Container(
@@ -804,54 +1219,13 @@ class _CallEntryPageState extends State<CallEntryPage> {
                             client['client_name']?.toString() ?? 'N/A',
                             style: const TextStyle(fontSize: 14, color: Color(0xFF212121)),
                             overflow: TextOverflow.ellipsis,
-                            maxLines: 2,
+                            maxLines: 1,
                           ),
                         ),
                       );
                     }).toList(),
-              onChanged: isLoadingClientLov ? null : (String? selectedClientName) {
-                if (selectedClientName != null) {
-                  // Find the selected client data
-                  final clientData = clientLovList.firstWhere(
-                    (client) => client['client_name'] == selectedClientName,
-                    orElse: () => {},
-                  );
-                  
-                  debugPrint('Client selected from dropdown: $selectedClientName');
-                  debugPrint('Client data: $clientData');
-                  
-                  setState(() {
-                    selectedClient = clientData;
-                    controllers[key]?.text = selectedClientName.toUpperCase();
-                    
-                    // Clear other fields - user will need to fill them manually
-                    controllers['client_contact_name']?.clear();
-                    controllers['client_address']?.clear();
-                    phoneController.clear();
-                    fullPhoneNumber = '';
-                    
-                    // Clear errors for client_name
-                    errorFields.remove('client_name');
-                    fieldErrors.remove('client_name');
-                  });
-
-                  Future.delayed(const Duration(milliseconds: 100), () {
-                    _validateFieldRealTime(key, selectedClientName);
-                  });
-
-                  // Show a message indicating user needs to fill contact details
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Client "$selectedClientName" selected. Please fill in contact details.'),
-                        backgroundColor: Colors.blue,
-                        duration: const Duration(seconds: 2),
-                      ),
-                    );
-                  }
-                }
-              },
-              hint: isLoadingClientLov 
+              onChanged: isLoadingClients ? null : _onClientSelected,
+              hint: isLoadingClients 
                   ? const Row(
                       children: [
                         SizedBox(
@@ -867,7 +1241,7 @@ class _CallEntryPageState extends State<CallEntryPage> {
                       ],
                     )
                   : Text(
-                      clientLovList.isEmpty 
+                      clientList.isEmpty 
                           ? 'No clients available'
                           : 'Select Client',
                       style: const TextStyle(color: Color(0xFF757575), fontSize: 14),
@@ -1015,6 +1389,7 @@ class _CallEntryPageState extends State<CallEntryPage> {
                                     .map((key) => buildField(key))
                                     .toList(),
                                 const SizedBox(height: 20),
+                                
                                 Center(
                                   child: ElevatedButton(
                                     style: ElevatedButton.styleFrom(
@@ -1031,7 +1406,7 @@ class _CallEntryPageState extends State<CallEntryPage> {
                                         borderRadius: BorderRadius.circular(8),
                                       ),
                                     ),
-                                    onPressed: (isLoading || isLoadingCallActivities || isLoadingClientLov) 
+                                    onPressed: (isLoading || isLoadingCallActivities || isLoadingClients) 
                                         ? null 
                                         : _addCall,
                                     child: isLoading
@@ -1050,12 +1425,14 @@ class _CallEntryPageState extends State<CallEntryPage> {
                                               else
                                                 const Icon(Icons.edit, size: 18),
                                               const SizedBox(width: 8),
-                                              Text(_isFormValid() ? 'Save' : 'Save'),
+                                              Text(_isFormValid() ? 'Save Call' : 'Save'),
                                             ],
                                           ),
                                   ),
                                 ),
                                 const SizedBox(height: 10),
+                                
+                                // Error display
                                 if (!_isFormValid() && (errorFields.isNotEmpty))
                                   Container(
                                     width: double.infinity,
@@ -1097,6 +1474,8 @@ class _CallEntryPageState extends State<CallEntryPage> {
                                       ],
                                     ),
                                   ),
+                                
+                                // Success indicator
                                 if (_isFormValid())
                                   Container(
                                     width: double.infinity,
@@ -1122,6 +1501,7 @@ class _CallEntryPageState extends State<CallEntryPage> {
                                       ],
                                     ),
                                   ),
+                                
                                 const SizedBox(height: 20),
                               ],
                             ),

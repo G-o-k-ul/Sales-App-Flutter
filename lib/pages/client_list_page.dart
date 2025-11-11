@@ -5,6 +5,7 @@ import '../services/data_service.dart';
 import 'client_create_page.dart';
 import 'dashboard_page.dart';
 import 'package:intl/intl.dart';
+
 class AppColors {
   static const Color primary = Color(0xFF1565C0);
   static const Color primaryDark = Color(0xFF0D47A1);
@@ -73,25 +74,25 @@ class _ClientListPageState extends State<ClientListPage>
 
       final newClients = apiData.map((item) {
         return {
-          'client_name': item['Client_Name']?.toString() ?? item['Client']?.toString() ?? '',
-          'mobile': item['Mobile']?.toString() ?? '',
-          'email': item['Email']?.toString() ?? '',
-          'city': item['city']?.toString() ?? item['City']?.toString() ?? '',
-          'country': item['country']?.toString() ?? item['Country']?.toString() ?? '',
+          'client_name': item['Client']?.toString() ?? '',
+          'mobile': item['mobile']?.toString() ?? '',
+          'email': item['email']?.toString() ?? '',
+          'city': item['city']?.toString() ?? '',
+          'country': item['Country']?.toString() ?? '',
           'record_status': item['Record_Status']?.toString() ?? 'PENDING',
-          'door_no': item['Door_No']?.toString() ?? '',
-          'building_name': item['Building_Name']?.toString() ?? '',
-          'street': item['Street']?.toString() ?? '',
-          'area': item['Area']?.toString() ?? '',
-          'state': item['State']?.toString() ?? '',
-          'zip_code': item['Zip_Code']?.toString() ?? '',
-          'phone': item['Phone']?.toString() ?? '',
+          'door_no': item['door_no']?.toString() ?? '',
+          'building_name': item['building']?.toString() ?? '',
+          'street': item['street']?.toString() ?? '',
+          'area': item['area']?.toString() ?? '',
+          'state': item['state']?.toString() ?? '',
+          'zip_code': item['zip_code']?.toString() ?? '',
+          'phone': item['phone']?.toString() ?? '',
           'port': item['Port']?.toString() ?? '',
-          'vat_no': item['VAT_No']?.toString() ?? '',
-          'state_code': item['State_Code']?.toString() ?? '',
-          'gstin_registered': item['GSTIN_Registered']?.toString() ?? '',
-          'gstin': item['GSTIN']?.toString() ?? '',
-          'rcm_applicable': item['RCM_Applicable']?.toString() ?? '',
+          'vat_no': item['vat_no']?.toString() ?? '',
+          'state_code': item['state_code']?.toString() ?? '',
+          'gstin_registered': item['gstin_registered']?.toString() ?? '',
+          'gstin': item['gstin']?.toString() ?? '',
+          'rcm_applicable': item['rcm_applicable']?.toString() ?? '',
           'remarks': item['Remarks']?.toString() ?? '',
           'refID': item['Ref_id']?.toString() ?? '',
           'contact': item['ContactName']?.toString() ?? item['Contact_Person']?.toString() ?? '',
@@ -112,7 +113,7 @@ class _ClientListPageState extends State<ClientListPage>
         debugPrint('Sample client data:');
         for (int i = 0; i < (clients.length > 3 ? 3 : clients.length); i++) {
           var client = clients[i];
-          debugPrint('Client ${i + 1}: ${client['client_name']}, City: ${client['city']}, Country: ${client['country']}, Status: ${client['record_status']}');
+          debugPrint('Client ${i + 1}: ${client['client_name']}, City: ${client['city']}, Country: ${client['country']}, RefID: ${client['refID']}, Status: ${client['record_status']}');
         }
         final statusCounts = <String, int>{};
         for (var client in clients) {
@@ -554,6 +555,7 @@ class _ClientListPageState extends State<ClientListPage>
       ),
     );
   }
+
   Widget _buildClientCard(Map<String, dynamic> client, int index) {
     return Card(
       color: Colors.white,
@@ -676,6 +678,7 @@ class _ClientListPageState extends State<ClientListPage>
       ),
     );
   }
+
   void _showClientDetailsBottomSheet(
       BuildContext context, Map<String, dynamic> client) {
     showModalBottomSheet(
@@ -792,6 +795,7 @@ class _ClientListPageState extends State<ClientListPage>
                                 children: [
                                   _buildKeyValueRow('Client Name', client['client_name']),
                                   _buildKeyValueRow('Contact Person', client['contact']),
+                                  _buildKeyValueRow('Reference ID', client['refID']),
                                   const Padding(
                                     padding: EdgeInsets.symmetric(vertical: 8), 
                                     child: Divider(color: AppColors.cardBorder),
@@ -850,6 +854,7 @@ class _ClientListPageState extends State<ClientListPage>
       },
     );
   }
+
   Widget _buildKeyValueRow(
     String key, 
     dynamic value, {
@@ -890,10 +895,12 @@ class _ClientListPageState extends State<ClientListPage>
       ),
     );
   }
+
   bool _hasValue(dynamic value) {
     return value != null && 
            value.toString().trim().isNotEmpty;
   }
+
   bool _hasRemarks(Map<String, dynamic> client) {
     return _hasValue(client['remarks']);
   }

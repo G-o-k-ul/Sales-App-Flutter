@@ -30,13 +30,13 @@ class DataService extends ChangeNotifier {
   String? branchCity;
   String? branchState;
   
-  // *** NEW: Smart country detection cache ***
-  static final Map<String, String> _branchCountryCache = {};
+  // *** UPDATED: Instance variables for country detection cache ***
+  Map<String, String> _branchCountryCache = {};
   String? _detectedCountryForCurrentBranch;
   bool _isDetectingCountry = false;
   
-  // *** NEW: Phone code detection and mapping ***
-  static final Map<String, String> _countryToPhoneCodeCache = {};
+  // *** UPDATED: Instance variables for phone code detection and mapping ***
+  Map<String, String> _countryToPhoneCodeCache = {};
   String? _detectedPhoneCodeForCurrentBranch;
   
   ThemeMode _themeMode = ThemeMode.system;
@@ -48,6 +48,10 @@ class DataService extends ChangeNotifier {
   // *** ADDED: Client LOV Cache ***
   List<Map<String, dynamic>>? _clientLovCache;
   DateTime? _lastClientLovFetch;
+
+  // *** NEW: Followup data cache ***
+  List<Map<String, dynamic>>? _followupDataCache;
+  DateTime? _lastFollowupDataFetch;
 
   String get empSalespersonId => employeeRefId ?? '';
   String get userFullName => salesPersonName ?? '';
@@ -542,9 +546,6 @@ class DataService extends ChangeNotifier {
     debugPrint('🧹 Country detection cache cleared (including phone codes)');
   }
 
-  // *** Continue with all other existing methods unchanged ***
-  // Login, session management, API calls, etc. remain exactly the same...
-
   Future<Map<String, dynamic>> loginUser(String username, String password) async {
     final String? url = dotenv.env['LOGIN_URL'];
     
@@ -600,6 +601,7 @@ class DataService extends ChangeNotifier {
         
         _clearCallCache();
         _clearClientLovCache();
+        _clearFollowupCache();
         clearCountryDetectionCache();
         
         await _storeSessionData();
@@ -616,7 +618,7 @@ class DataService extends ChangeNotifier {
             if (result != null) {
               debugPrint('🎯 Background API detection complete: ${result['country']} (${result['phoneCode']})');
             } else {
-              debugPrint('⚠️  Background API detection failed for: $branchName');
+              debugPrint('!  Background API detection failed for: $branchName');
             }
           }).catchError((e) {
             debugPrint('Background country + phone code detection error: $e');
@@ -637,9 +639,6 @@ class DataService extends ChangeNotifier {
       return {'status': false, 'message': 'Login failed. Please try again.'};
     }
   }
-
-  // *** ALL OTHER METHODS REMAIN EXACTLY THE SAME ***
-  // I'm including the rest of the methods here to maintain completeness...
 
   Future<void> _storeSessionData() async {
     await storage.write(key: 'userId', value: userId);
@@ -762,6 +761,7 @@ class DataService extends ChangeNotifier {
       
       _clearCallCache();
       _clearClientLovCache();
+      _clearFollowupCache();
       clearCountryDetectionCache();
       notifyListeners();
     } catch (e) {
@@ -798,6 +798,7 @@ class DataService extends ChangeNotifier {
       
       _clearCallCache();
       _clearClientLovCache();
+      _clearFollowupCache();
       clearCountryDetectionCache();
       notifyListeners();
     } catch (e) {
@@ -1058,11 +1059,24 @@ class DataService extends ChangeNotifier {
     debugPrint('🗑️  Client LOV cache cleared');
   }
 
+  void _clearFollowupCache() {
+    _followupDataCache = null;
+    _lastFollowupDataFetch = null;
+    debugPrint('🗑️  Followup data cache cleared');
+  }
+
   bool _isClientLovCacheValid({Duration validity = const Duration(minutes: 10)}) {
     if (_clientLovCache == null || _lastClientLovFetch == null) {
       return false;
     }
     return DateTime.now().difference(_lastClientLovFetch!) < validity;
+  }
+
+  bool _isFollowupCacheValid({Duration validity = const Duration(minutes: 5)}) {
+    if (_followupDataCache == null || _lastFollowupDataFetch == null) {
+      return false;
+    }
+    return DateTime.now().difference(_lastFollowupDataFetch!) < validity;
   }
 
   bool _isCacheValid(String cacheKey, {Duration validity = const Duration(minutes: 5)}) {
@@ -1354,6 +1368,7 @@ class DataService extends ChangeNotifier {
     }
   }
 
+  // *** UPDATED: getClients method to ensure proper field mapping ***
   Future<List<Map<String, dynamic>>> getClients() async {
     await loadSession();
     final String? url = dotenv.env['CLIENT_LIST_URL'];
@@ -1371,14 +1386,60 @@ class DataService extends ChangeNotifier {
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        return List<Map<String, dynamic>>.from(data['message'] ?? []);
+        final rawClients = List<Map<String, dynamic>>.from(data['message'] ?? []);
+        
+        // Transform the data to match the expected structure
+        final transformedClients = rawClients.map((item) {
+          return {
+            'Client': item['Client']?.toString() ?? '',
+            'door_no': item['door_no']?.toString() ?? '',
+            'building': item['building']?.toString() ?? '',
+            'street': item['street']?.toString() ?? '',
+            'area': item['area']?.toString() ?? '',
+            'city': item['city']?.toString() ?? '',
+            'state': item['state']?.toString() ?? '',
+            'Country': item['Country']?.toString() ?? '',
+            'zip_code': item['zip_code']?.toString() ?? '',
+            'phone': item['phone']?.toString() ?? '',
+            'mobile': item['mobile']?.toString() ?? '',
+            'email': item['email']?.toString() ?? '',
+            'vat_no': item['vat_no']?.toString() ?? '',
+            'state_code': item['state_code']?.toString() ?? '',
+            'gstin_registered': item['gstin_registered']?.toString() ?? '',
+            'gstin': item['gstin']?.toString() ?? '',
+            'rcm_applicable': item['rcm_applicable']?.toString() ?? '',
+            'Ref_id': item['Ref_id']?.toString() ?? '',
+            'Record_Status': item['Record_Status']?.toString() ?? 'PENDING',
+            'Remarks': item['Remarks']?.toString() ?? '',
+            'ContactName': item['ContactName']?.toString() ?? '',
+            'Contact_Person': item['Contact_Person']?.toString() ?? '',
+          };
+        }).toList();
+        
+        debugPrint('=== CLIENT API RESPONSE DEBUG ===');
+        debugPrint('Total clients received: ${transformedClients.length}');
+        if (transformedClients.isNotEmpty) {
+          debugPrint('Sample client from API:');
+          var sample = transformedClients.first;
+          debugPrint('  Client: ${sample['Client']}');
+          debugPrint('  Ref_id: ${sample['Ref_id']}');
+          debugPrint('  City: ${sample['city']}');
+          debugPrint('  Country: ${sample['Country']}');
+        }
+        debugPrint('================================');
+        
+        return transformedClients;
+      } else {
+        debugPrint('❌ getClients API error: ${response.statusCode}');
+        debugPrint('Response body: ${response.body}');
       }
     } catch (e) {
-      debugPrint('Error getClients: $e');
+      debugPrint('❌ Error getClients: $e');
     }
     return [];
   }
 
+  /// *** FIXED: Enhanced followup data fetching with static date range ***
   Future<List<Map<String, dynamic>>> getFollowups({
     String? fromDate,
     String? toDate,
@@ -1387,12 +1448,20 @@ class DataService extends ChangeNotifier {
     final String? url = dotenv.env['FOLLOWUP_LIST_URL'];
     
     if (url == null || !hasValidSession) {
+      debugPrint('❌ FOLLOWUP_LIST_URL not found or invalid session');
       return [];
     }
 
     try {
-      final String from = _formatDate(fromDate ?? '2022-01-01');
-      final String to = _formatDate(toDate ?? '2026-12-31');
+      // *** FIXED: Use same static date range as dashboard/reminder ***
+      final String from = fromDate ?? '01-JAN-22';
+      final String to = toDate ?? '31-DEC-27';
+
+      debugPrint('=== FOLLOWUP API REQUEST ===');
+      debugPrint('URL: $url');
+      debugPrint('From Date: $from');
+      debugPrint('To Date: $to');
+      debugPrint('==========================');
 
       final headers = await getHeaders(extraHeaders: {
         'from_date': from,
@@ -1404,14 +1473,419 @@ class DataService extends ChangeNotifier {
         headers: headers,
       ).timeout(const Duration(seconds: 30));
 
+      debugPrint('=== FOLLOWUP API RESPONSE ===');
+      debugPrint('Status Code: ${response.statusCode}');
+      debugPrint('Response Body: ${response.body}');
+      debugPrint('============================');
+
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        return List<Map<String, dynamic>>.from(data['message'] ?? []);
+        
+        // Handle the {"message": [...]} structure
+        if (data is Map<String, dynamic> && data.containsKey('message')) {
+          final messageData = data['message'];
+          if (messageData is List) {
+            final followups = List<Map<String, dynamic>>.from(messageData);
+            debugPrint('✅ Extracted ${followups.length} followups from message array');
+            return followups;
+          }
+        }
+        
+        // Handle direct array response
+        if (data is List) {
+          final followups = List<Map<String, dynamic>>.from(data);
+          debugPrint('✅ Direct array response with ${followups.length} followups');
+          return followups;
+        }
+        
+        debugPrint('⚠️  Unexpected response structure: ${data.runtimeType}');
+        return [];
+      } else {
+        debugPrint('❌ Followup API error: ${response.statusCode}');
+        debugPrint('Error response: ${response.body}');
+        return [];
       }
     } catch (e) {
-      debugPrint('Error getFollowups: $e');
+      debugPrint('❌ Exception in getFollowups: $e');
+      return [];
     }
-    return [];
+  }
+
+  /// *** FIXED: Dashboard followup data with static date range ***
+  Future<List<Map<String, dynamic>>> getFollowupData({bool forceRefresh = false}) async {
+    try {
+      debugPrint('=== GETTING FOLLOWUP DATA FOR DASHBOARD ===');
+      
+      // Check cache first
+      if (!forceRefresh && _isFollowupCacheValid()) {
+        debugPrint('✅ Returning cached followup data: ${_followupDataCache!.length} followups');
+        return _followupDataCache!;
+      }
+      
+      await loadSession();
+      
+      if (!hasValidSession) {
+        debugPrint('❌ Invalid session for followup data');
+        return [];
+      }
+
+      // *** FIXED: Use static date range matching dashboard ***
+      debugPrint('Date range: 01-JAN-22 to 31-DEC-27 (static)');
+      
+      final rawFollowups = await getFollowups(
+        fromDate: '01-JAN-22',
+        toDate: '31-DEC-27',
+      );
+
+      debugPrint('Raw followups received: ${rawFollowups.length}');
+
+      final transformedFollowups = rawFollowups.map((followup) {
+        final originalDate = followup['followup date']?.toString() ?? '';
+        final convertedDate = _convertFollowupDate(originalDate);
+        
+        final transformed = {
+          'id': '${followup['Client']}_${followup['followup date']}_${DateTime.now().millisecondsSinceEpoch}',
+          'clientName': followup['Client']?.toString() ?? 'Unknown Client',
+          'date': convertedDate,
+          'originalDate': originalDate,
+          'time': '00:00',
+          'status': 'pending',
+          'remarks': followup['description']?.toString() ?? 'No description',
+          'type': 'follow-up',
+          'priority': followup['Priority']?.toString() ?? 'N/A',
+          'activity': followup['followup activity']?.toString() ?? 'No activity',
+          'action': followup['followup Action']?.toString() ?? 'No action',
+          'backgroundColor': followup['background_color']?.toString() ?? '#795548',
+          'createdOn': followup['created on']?.toString() ?? '',
+          // Store original data for detailed view
+          'original': followup,
+        };
+        
+        debugPrint('Transformed followup: ${transformed['clientName']} - ${transformed['originalDate']} -> ${transformed['date']}');
+        
+        return transformed;
+      }).toList();
+
+      // Cache the transformed data
+      _followupDataCache = transformedFollowups;
+      _lastFollowupDataFetch = DateTime.now();
+
+      debugPrint('✅ Transformed ${transformedFollowups.length} followups for dashboard');
+      return transformedFollowups;
+      
+    } catch (e) {
+      debugPrint('❌ Error in getFollowupData: $e');
+      return [];
+    }
+  }
+
+  /// *** NEW: Get today's followups with proper filtering ***
+  Future<List<Map<String, dynamic>>> getTodayFollowups({bool forceRefresh = false}) async {
+    try {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      
+      debugPrint('=== GETTING TODAY FOLLOWUPS ===');
+      debugPrint('Today: $today');
+      
+      final allFollowups = await getFollowupData(forceRefresh: forceRefresh);
+      debugPrint('Total followups: ${allFollowups.length}');
+      
+      final todayFollowups = allFollowups.where((followup) {
+        try {
+          final followupDate = DateTime.parse(followup['date']?.toString() ?? '');
+          final followupDay = DateTime(followupDate.year, followupDate.month, followupDate.day);
+          final isToday = followupDay.isAtSameMomentAs(today);
+          
+          if (isToday) {
+            debugPrint('Found today followup: ${followup['clientName']} - ${followup['originalDate']}');
+          }
+          
+          return isToday;
+        } catch (e) {
+          debugPrint('Error parsing followup date: ${followup['date']} - $e');
+          return false;
+        }
+      }).toList();
+
+      // Sort by time
+      todayFollowups.sort((a, b) {
+        final timeA = a['time']?.toString() ?? '00:00';
+        final timeB = b['time']?.toString() ?? '00:00';
+        return timeA.compareTo(timeB);
+      });
+
+      debugPrint('✅ Found ${todayFollowups.length} followups for today');
+      return todayFollowups;
+      
+    } catch (e) {
+      debugPrint('❌ Error in getTodayFollowups: $e');
+      return [];
+    }
+  }
+
+  /// *** NEW: Get overdue followups ***
+  Future<List<Map<String, dynamic>>> getOverdueFollowups({bool forceRefresh = false}) async {
+    try {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      
+      debugPrint('=== GETTING OVERDUE FOLLOWUPS ===');
+      
+      final allFollowups = await getFollowupData(forceRefresh: forceRefresh);
+      
+      final overdueFollowups = allFollowups.where((followup) {
+        try {
+          final followupDate = DateTime.parse(followup['date']?.toString() ?? '');
+          final followupDay = DateTime(followupDate.year, followupDate.month, followupDate.day);
+          final isOverdue = followupDay.isBefore(today) && 
+                 (followup['status']?.toString().toLowerCase() != 'completed');
+          
+          if (isOverdue) {
+            debugPrint('Found overdue followup: ${followup['clientName']} - ${followup['originalDate']}');
+          }
+          
+          return isOverdue;
+        } catch (e) {
+          debugPrint('Error parsing overdue followup date: ${followup['date']} - $e');
+          return false;
+        }
+      }).toList();
+
+      // Sort by date (oldest first)
+      overdueFollowups.sort((a, b) {
+        try {
+          final dateA = DateTime.parse(a['date']?.toString() ?? '');
+          final dateB = DateTime.parse(b['date']?.toString() ?? '');
+          return dateA.compareTo(dateB);
+        } catch (e) {
+          return 0;
+        }
+      });
+
+      debugPrint('✅ Found ${overdueFollowups.length} overdue followups');
+      return overdueFollowups;
+      
+    } catch (e) {
+      debugPrint('❌ Error in getOverdueFollowups: $e');
+      return [];
+    }
+  }
+
+  /// *** NEW: Get upcoming followups ***
+  Future<List<Map<String, dynamic>>> getUpcomingFollowups({
+    int days = 7,
+    bool forceRefresh = false,
+  }) async {
+    try {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final futureDate = today.add(Duration(days: days));
+      
+      debugPrint('=== GETTING UPCOMING FOLLOWUPS ===');
+      debugPrint('Range: $today to $futureDate');
+      
+      final allFollowups = await getFollowupData(forceRefresh: forceRefresh);
+      
+      final upcomingFollowups = allFollowups.where((followup) {
+        try {
+          final followupDate = DateTime.parse(followup['date']?.toString() ?? '');
+          final followupDay = DateTime(followupDate.year, followupDate.month, followupDate.day);
+          final isUpcoming = followupDay.isAfter(today) && followupDay.isBefore(futureDate);
+          
+          if (isUpcoming) {
+            debugPrint('Found upcoming followup: ${followup['clientName']} - ${followup['originalDate']}');
+          }
+          
+          return isUpcoming;
+        } catch (e) {
+          debugPrint('Error parsing upcoming followup date: ${followup['date']} - $e');
+          return false;
+        }
+      }).toList();
+
+      // Sort by date (soonest first)
+      upcomingFollowups.sort((a, b) {
+        try {
+          final dateA = DateTime.parse(a['date']?.toString() ?? '');
+          final dateB = DateTime.parse(b['date']?.toString() ?? '');
+          return dateA.compareTo(dateB);
+        } catch (e) {
+          return 0;
+        }
+      });
+
+      debugPrint('✅ Found ${upcomingFollowups.length} upcoming followups');
+      return upcomingFollowups;
+      
+    } catch (e) {
+      debugPrint('❌ Error in getUpcomingFollowups: $e');
+      return [];
+    }
+  }
+
+  /// *** NEW: Enhanced followup statistics ***
+  Future<Map<String, dynamic>> getFollowupStats({bool forceRefresh = false}) async {
+    try {
+      debugPrint('=== CALCULATING FOLLOWUP STATS ===');
+      
+      final results = await Future.wait([
+        getTodayFollowups(forceRefresh: forceRefresh),
+        getOverdueFollowups(forceRefresh: forceRefresh), 
+        getUpcomingFollowups(forceRefresh: forceRefresh),
+      ]);
+
+      final todayItems = results[0];
+      final overdueItems = results[1];
+      final upcomingItems = results[2];
+
+      final stats = {
+        'today': todayItems.length,
+        'overdue': overdueItems.length,
+        'upcoming': upcomingItems.length,
+        'total': todayItems.length + overdueItems.length + upcomingItems.length,
+        'todayItems': todayItems.take(3).toList(),
+        'overdueItems': overdueItems.take(3).toList(),
+        'upcomingItems': upcomingItems.take(3).toList(),
+        'hasUrgent': overdueItems.isNotEmpty || todayItems.isNotEmpty,
+        'urgentCount': overdueItems.length + todayItems.length,
+        'lastUpdated': DateTime.now().toIso8601String(),
+      };
+
+      debugPrint('✅ Followup stats: ${stats['total']} total, ${stats['today']} today, ${stats['overdue']} overdue');
+      return stats;
+      
+    } catch (e) {
+      debugPrint('❌ Error in getFollowupStats: $e');
+      return {
+        'today': 0,
+        'overdue': 0,
+        'upcoming': 0,
+        'total': 0,
+        'todayItems': [],
+        'overdueItems': [],
+        'upcomingItems': [],
+        'hasUrgent': false,
+        'urgentCount': 0,
+        'lastUpdated': DateTime.now().toIso8601String(),
+      };
+    }
+  }
+
+  /// *** NEW: Method specifically for dashboard compatibility ***  
+  Future<List<Map<String, dynamic>>> getFollowUpList({bool forceRefresh = false}) async {
+    try {
+      debugPrint('🔄 getFollowUpList called for dashboard with forceRefresh: $forceRefresh');
+      
+      // Use the enhanced getFollowupData method
+      final followups = await getFollowupData(forceRefresh: forceRefresh);
+      
+      debugPrint('✅ getFollowUpList returning ${followups.length} items for dashboard');
+      return followups;
+      
+    } catch (e) {
+      debugPrint('❌ Error in getFollowUpList: $e');
+      return [];
+    }
+  }
+
+  /// *** NEW: Parse followup date string to DateTime ***
+  DateTime? _parseFollowupDate(String followupDate) {
+    if (followupDate.isEmpty || followupDate == 'N/A') return null;
+    
+    try {
+      final parts = followupDate.split('-');
+      if (parts.length == 3) {
+        final day = int.parse(parts[0]);
+        final monthStr = parts[1].toUpperCase();
+        final year = int.parse(parts[2]);
+        
+        const monthMap = {
+          'JAN': 1, 'FEB': 2, 'MAR': 3, 'APR': 4, 'MAY': 5, 'JUN': 6,
+          'JUL': 7, 'AUG': 8, 'SEP': 9, 'OCT': 10, 'NOV': 11, 'DEC': 12
+        };
+        
+        final month = monthMap[monthStr] ?? 1;
+        final fullYear = year < 100 ? 2000 + year : year;
+        return DateTime(fullYear, month, day);
+      }
+      // Try ISO format
+      if (followupDate.contains('T') || followupDate.contains('Z')) {
+        return DateTime.parse(followupDate);
+      }
+      
+      return null;
+    } catch (e) {
+      debugPrint('Error parsing followup date: $followupDate, error: $e');
+      return null;
+    }
+  }
+
+  /// *** NEW: Format followup date for display ***
+  String formatFollowupDate(String? dateString) {
+    if (dateString == null || dateString.isEmpty || dateString == 'null') {
+      return 'Not set';
+    }
+    
+    try {
+      // Handle DD-MMM-YY format (e.g., "07-NOV-25")
+      if (dateString.contains('-') && dateString.length <= 10) {
+        final parts = dateString.split('-');
+        if (parts.length == 3) {
+          final day = parts[0].padLeft(2, '0');
+          final month = parts[1].toUpperCase();
+          final year = parts[2];
+          return '$day-$month-$year';
+        }
+      }
+      
+      // Handle ISO format
+      if (dateString.contains('T') || dateString.contains('Z')) {
+        final date = DateTime.parse(dateString);
+        return DateFormat('dd-MMM-yy').format(date).toUpperCase();
+      }
+      
+      return dateString;
+    } catch (e) {
+      debugPrint('Error formatting followup date: $dateString - $e');
+      return dateString;
+    }
+  }
+
+  /// *** NEW: Check if followup date is overdue ***
+  bool isFollowupOverdue(String? followupDate) {
+    if (followupDate == null || followupDate.isEmpty || followupDate == 'Not set') return false;
+    
+    try {
+      final parsed = _parseFollowupDate(followupDate);
+      if (parsed == null) return false;
+      
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final followupDay = DateTime(parsed.year, parsed.month, parsed.day);
+      
+      return followupDay.isBefore(today);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /// *** NEW: Check if followup date is today ***
+  bool isFollowupToday(String? followupDate) {
+    if (followupDate == null || followupDate.isEmpty || followupDate == 'Not set') return false;
+    
+    try {
+      final parsed = _parseFollowupDate(followupDate);
+      if (parsed == null) return false;
+      
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final followupDay = DateTime(parsed.year, parsed.month, parsed.day);
+      
+      return followupDay.isAtSameMomentAs(today);
+    } catch (e) {
+      return false;
+    }
   }
 
   Future<List<Map<String, dynamic>>> getOutstandings({String? customerRef}) async {
@@ -1791,7 +2265,7 @@ class DataService extends ChangeNotifier {
       return _generateMockDailyCallData(month);
     }
   }
-
+ 
   Future<List<Map<String, dynamic>>> getCallDetailsForDate(
     DateTime date, {
     bool forceRefresh = false,
@@ -1818,192 +2292,6 @@ class DataService extends ChangeNotifier {
     } catch (e) {
       debugPrint('❌ Error in getCallDetailsForDate: $e');
       return [];
-    }
-  }
-
-  // Continue with followup and analytics methods...
-  Future<List<Map<String, dynamic>>> getFollowupData({bool forceRefresh = false}) async {
-    await loadSession();
-    
-    if (!hasValidSession) {
-      return [];
-    }
-
-    try {
-      final now = DateTime.now();
-      final currentMonth = DateTime(now.year, now.month, 1);
-      final threeMonthsAgo = DateTime(currentMonth.year, currentMonth.month - 3, 1);
-      final threeMonthsAhead = DateTime(currentMonth.year, currentMonth.month + 4, 0);
-      
-      final followups = await getFollowups(
-        fromDate: threeMonthsAgo.toIso8601String(),
-        toDate: threeMonthsAhead.toIso8601String(),
-      );
-
-      final transformedFollowups = followups.map((followup) {
-        String originalDate = followup['followup date']?.toString() ?? '';
-        String convertedDate = _convertFollowupDate(originalDate);
-        
-        return {
-          'id': DateTime.now().millisecondsSinceEpoch.toString(),
-          'clientName': followup['Client']?.toString() ?? 'Unknown Client',
-          'date': convertedDate,
-          'originalDate': originalDate,
-          'time': '00:00',
-          'status': 'pending',
-          'remarks': followup['description']?.toString() ?? '',
-          'type': 'follow-up',
-          'priority': followup['Priority']?.toString() ?? 'N/A',
-          'activity': followup['followup activity']?.toString() ?? '',
-          'action': followup['followup Action']?.toString() ?? '',
-          'backgroundColor': followup['background_color']?.toString() ?? '#795548',
-          'createdOn': followup['created on']?.toString() ?? '',
-        };
-      }).toList();
-
-      return transformedFollowups;
-    } catch (e) {
-      debugPrint('❌ Error getFollowupData: $e');
-      return [];
-    }
-  }
-
-  Future<List<Map<String, dynamic>>> getTodayFollowups({bool forceRefresh = false}) async {
-    try {
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-      
-      final allFollowups = await getFollowupData(forceRefresh: forceRefresh);
-      final todayFollowups = allFollowups.where((followup) {
-        try {
-          final followupDate = DateTime.parse(followup['date']?.toString() ?? '');
-          final followupDay = DateTime(followupDate.year, followupDate.month, followupDate.day);
-          return followupDay.isAtSameMomentAs(today);
-        } catch (e) {
-          return false;
-        }
-      }).toList();
-
-      todayFollowups.sort((a, b) {
-        final timeA = a['time']?.toString() ?? '00:00';
-        final timeB = b['time']?.toString() ?? '00:00';
-        return timeA.compareTo(timeB);
-      });
-
-      return todayFollowups;
-    } catch (e) {
-      debugPrint('❌ Error getTodayFollowups: $e');
-      return [];
-    }
-  }
-
-  Future<List<Map<String, dynamic>>> getOverdueFollowups({bool forceRefresh = false}) async {
-    try {
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-      
-      final allFollowups = await getFollowupData(forceRefresh: forceRefresh);
-      
-      final overdueFollowups = allFollowups.where((followup) {
-        try {
-          final followupDate = DateTime.parse(followup['date']?.toString() ?? '');
-          final followupDay = DateTime(followupDate.year, followupDate.month, followupDate.day);
-          return followupDay.isBefore(today) && 
-                 (followup['status']?.toString().toLowerCase() != 'completed');
-        } catch (e) {
-          return false;
-        }
-      }).toList();
-
-      overdueFollowups.sort((a, b) {
-        try {
-          final dateA = DateTime.parse(a['date']?.toString() ?? '');
-          final dateB = DateTime.parse(b['date']?.toString() ?? '');
-          return dateA.compareTo(dateB);
-        } catch (e) {
-          return 0;
-        }
-      });
-
-      return overdueFollowups;
-    } catch (e) {
-      debugPrint('❌ Error getOverdueFollowups: $e');
-      return [];
-    }
-  }
-
-  Future<List<Map<String, dynamic>>> getUpcomingFollowups({
-    int days = 7,
-    bool forceRefresh = false,
-  }) async {
-    try {
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-      final futureDate = today.add(Duration(days: days));
-      
-      final allFollowups = await getFollowupData(forceRefresh: forceRefresh);
-      
-      final upcomingFollowups = allFollowups.where((followup) {
-        try {
-          final followupDate = DateTime.parse(followup['date']?.toString() ?? '');
-          final followupDay = DateTime(followupDate.year, followupDate.month, followupDate.day);
-          return followupDay.isAfter(today) && followupDay.isBefore(futureDate);
-        } catch (e) {
-          return false;
-        }
-      }).toList();
-
-      upcomingFollowups.sort((a, b) {
-        try {
-          final dateA = DateTime.parse(a['date']?.toString() ?? '');
-          final dateB = DateTime.parse(b['date']?.toString() ?? '');
-          return dateA.compareTo(dateB);
-        } catch (e) {
-          return 0;
-        }
-      });
-
-      return upcomingFollowups;
-    } catch (e) {
-      debugPrint('❌ Error getUpcomingFollowups: $e');
-      return [];
-    }
-  }
-
-  Future<Map<String, dynamic>> getFollowupStats({bool forceRefresh = false}) async {
-    try {
-      final results = await Future.wait([
-        getTodayFollowups(forceRefresh: forceRefresh),
-        getOverdueFollowups(forceRefresh: forceRefresh), 
-        getUpcomingFollowups(forceRefresh: forceRefresh),
-      ]);
-
-      final todayItems = results[0];
-      final overdueItems = results[1];
-      final upcomingItems = results[2];
-
-      final stats = {
-        'today': todayItems.length,
-        'overdue': overdueItems.length,
-        'upcoming': upcomingItems.length,
-        'total': todayItems.length + overdueItems.length + upcomingItems.length,
-        'todayItems': todayItems.take(3).toList(),
-        'overdueItems': overdueItems.take(3).toList(),
-        'upcomingItems': upcomingItems.take(3).toList(),
-      };
-
-      return stats;
-    } catch (e) {
-      debugPrint('❌ Error getFollowupStats: $e');
-      return {
-        'today': 0,
-        'overdue': 0,
-        'upcoming': 0,
-        'total': 0,
-        'todayItems': [],
-        'overdueItems': [],
-        'upcomingItems': [],
-      };
     }
   }
 
@@ -2100,8 +2388,11 @@ class DataService extends ChangeNotifier {
     }
   }
 
+  /// *** ENHANCED: Dashboard summary with better followup integration ***
   Future<Map<String, dynamic>> getDashboardSummary({bool forceRefresh = false}) async {
     try {
+      debugPrint('=== GENERATING DASHBOARD SUMMARY ===');
+      
       final results = await Future.wait([
         getFollowupStats(forceRefresh: forceRefresh),
         getCallAnalytics(forceRefresh: forceRefresh),
@@ -2113,8 +2404,9 @@ class DataService extends ChangeNotifier {
       final overdueCount = followupStats['overdue'] as int? ?? 0;
       final todayCount = followupStats['today'] as int? ?? 0;
       final totalCount = followupStats['total'] as int? ?? 0;
+      final urgentCount = followupStats['urgentCount'] as int? ?? 0;
       final performance = callAnalytics['performance'] as String? ?? 'Unknown';
-      final hasUrgent = overdueCount > 0 || todayCount > 0;
+      final hasUrgent = urgentCount > 0;
 
       final summary = {
         'followups': followupStats,
@@ -2133,18 +2425,23 @@ class DataService extends ChangeNotifier {
         },
         'status': {
           'hasUrgentFollowups': hasUrgent,
+          'urgentFollowupCount': urgentCount,
           'callPerformance': performance,
           'totalActiveTasks': totalCount,
           'isOnline': true,
           'sessionValid': hasValidSession,
-        }
+          'needsAttention': hasUrgent,
+        },
+        'notifications': _generateDashboardNotifications(followupStats, callAnalytics),
       };
 
+      debugPrint('✅ Dashboard summary generated with ${totalCount} total tasks, ${urgentCount} urgent');
       return summary;
+      
     } catch (e) {
-      debugPrint('❌ Error getDashboardSummary: $e');
+      debugPrint('❌ Error in getDashboardSummary: $e');
       return {
-        'followups': {'today': 0, 'overdue': 0, 'upcoming': 0, 'total': 0},
+        'followups': {'today': 0, 'overdue': 0, 'upcoming': 0, 'total': 0, 'urgentCount': 0},
         'calls': {'totalWeekly': 0, 'todayCalls': 0, 'averageDaily': 0.0},
         'lastUpdated': DateTime.now().toIso8601String(),
         'userInfo': {
@@ -2160,19 +2457,86 @@ class DataService extends ChangeNotifier {
         },
         'status': {
           'hasUrgentFollowups': false,
+          'urgentFollowupCount': 0,
           'callPerformance': 'Unknown',
           'totalActiveTasks': 0,
           'isOnline': false,
           'sessionValid': hasValidSession,
-        }
+          'needsAttention': false,
+        },
+        'notifications': [],
       };
     }
   }
 
+  /// *** NEW: Generate dashboard notifications based on followup and call data ***
+  List<Map<String, dynamic>> _generateDashboardNotifications(
+    Map<String, dynamic> followupStats, 
+    Map<String, dynamic> callAnalytics
+  ) {
+    final notifications = <Map<String, dynamic>>[];
+    
+    final overdueCount = followupStats['overdue'] as int? ?? 0;
+    final todayCount = followupStats['today'] as int? ?? 0;
+    final todayCalls = callAnalytics['todayCalls'] as int? ?? 0;
+    final averageDaily = callAnalytics['averageDaily'] as double? ?? 0.0;
+    
+    // Overdue followups notification
+    if (overdueCount > 0) {
+      notifications.add({
+        'id': 'overdue_followups',
+        'type': 'urgent',
+        'title': 'Overdue Follow-ups',
+        'message': '$overdueCount follow-up${overdueCount > 1 ? 's are' : ' is'} overdue',
+        'count': overdueCount,
+        'action': 'view_followups',
+        'color': 'red',
+        'priority': 1,
+      });
+    }
+    
+    // Today's followups notification
+    if (todayCount > 0) {
+      notifications.add({
+        'id': 'today_followups',
+        'type': 'important',
+        'title': 'Today\'s Follow-ups',
+        'message': '$todayCount follow-up${todayCount > 1 ? 's' : ''} scheduled for today',
+        'count': todayCount,
+        'action': 'view_followups',
+        'color': 'orange',
+        'priority': 2,
+      });
+    }
+    
+    // Low call activity notification
+    if (averageDaily > 0 && todayCalls < (averageDaily * 0.5)) {
+      notifications.add({
+        'id': 'low_call_activity',
+        'type': 'info',
+        'title': 'Call Activity',
+        'message': 'Today\'s calls ($todayCalls) are below average (${averageDaily.toStringAsFixed(1)})',
+        'count': todayCalls,
+        'action': 'make_calls',
+        'color': 'blue',
+        'priority': 3,
+      });
+    }
+    
+    // Sort by priority
+    notifications.sort((a, b) => (a['priority'] as int).compareTo(b['priority'] as int));
+    
+    return notifications;
+  }
+
+  /// *** NEW: Refresh followup data specifically ***
   Future<void> refreshFollowupData({bool force = true}) async {
     try {
+      debugPrint('🔄 Refreshing followup data (force: $force)');
+      if (force) _clearFollowupCache();
       await getFollowupData(forceRefresh: force);
       notifyListeners();
+      debugPrint('✅ Followup data refreshed');
     } catch (e) {
       debugPrint('❌ Error refreshing follow-up data: $e');
     }
@@ -2217,6 +2581,7 @@ class DataService extends ChangeNotifier {
       if (force) {
         _clearCallCache();
         _clearClientLovCache();
+        _clearFollowupCache();
         clearCountryDetectionCache();
       }
       
@@ -2233,6 +2598,7 @@ class DataService extends ChangeNotifier {
     }
   }
 
+  /// *** UPDATED: Batch fetch with consistent date range ***
   Future<Map<String, List<Map<String, dynamic>>>> batchFetchDashboardData({
     bool forceRefresh = false,
     DateTime? specificWeek,
@@ -2501,11 +2867,13 @@ class DataService extends ChangeNotifier {
   void clearCache() {
     _clearCallCache();
     _clearClientLovCache();
+    _clearFollowupCache();
     clearCountryDetectionCache();
     notifyListeners();
     debugPrint('✅ All caches cleared');
   }
 
+  /// *** FIXED: getCacheInfo method with corrected access to cache variables ***
   Map<String, dynamic> getCacheInfo() {
     return {
       'callDataCache': {
@@ -2518,6 +2886,11 @@ class DataService extends ChangeNotifier {
         'entries': _clientLovCache?.length ?? 0,
         'lastFetch': _lastClientLovFetch?.toIso8601String() ?? 'Never',
         'isValid': _isClientLovCacheValid(),
+      },
+      'followupDataCache': {
+        'entries': _followupDataCache?.length ?? 0,
+        'lastFetch': _lastFollowupDataFetch?.toIso8601String() ?? 'Never',
+        'isValid': _isFollowupCacheValid(),
       },
       'countryDetectionCache': {
         'entries': _branchCountryCache.length,
@@ -2578,12 +2951,15 @@ class DataService extends ChangeNotifier {
       'cacheStatus': {
         'callDataCached': _callDataCache.isNotEmpty,
         'clientLovCached': _clientLovCache != null && _clientLovCache!.isNotEmpty,
+        'followupDataCached': _followupDataCache != null && _followupDataCache!.isNotEmpty,
         'countryDetectionCached': _branchCountryCache.isNotEmpty,
         'phoneCodeDetectionCached': _countryToPhoneCodeCache.isNotEmpty,
         'lastCallFetch': _lastCallDataFetch?.toIso8601String() ?? 'Never',
         'lastClientLovFetch': _lastClientLovFetch?.toIso8601String() ?? 'Never',
+        'lastFollowupFetch': _lastFollowupDataFetch?.toIso8601String() ?? 'Never',
         'cacheKeys': _callDataCache.keys.length,
         'clientLovCount': _clientLovCache?.length ?? 0,
+        'followupCount': _followupDataCache?.length ?? 0,
         'countryDetectionCount': _branchCountryCache.length,
         'phoneCodeCacheCount': _countryToPhoneCodeCache.length,
         'detectedCountry': _detectedCountryForCurrentBranch,
@@ -2611,7 +2987,7 @@ class DataService extends ChangeNotifier {
       'environment': 'production',
       'lastUpdated': DateTime.now().toIso8601String(),
       'platform': 'Flutter Web/Mobile',
-      'features': '100% API-Based Country Detection, Phone Code API Integration, Client LOV Cache, Call Analytics',
+      'features': '100% API-Based Country Detection, Phone Code API Integration, Client LOV Cache, Call Analytics, Enhanced Followup Management',
     };
   }
 
@@ -2628,14 +3004,17 @@ class DataService extends ChangeNotifier {
         'cacheInfo': {
           'callDataCached': _callDataCache.isNotEmpty,
           'clientLovCached': _clientLovCache != null && _clientLovCache!.isNotEmpty,
+          'followupDataCached': _followupDataCache != null && _followupDataCache!.isNotEmpty,
           'countryDetectionCached': _branchCountryCache.isNotEmpty,
           'phoneCodeDetectionCached': _countryToPhoneCodeCache.isNotEmpty,
           'cacheEntries': _callDataCache.length,
           'clientLovEntries': _clientLovCache?.length ?? 0,
+          'followupEntries': _followupDataCache?.length ?? 0,
           'countryDetectionEntries': _branchCountryCache.length,
           'phoneCodeCacheEntries': _countryToPhoneCodeCache.length,
           'lastCallFetch': _lastCallDataFetch?.toIso8601String() ?? 'Never',
           'lastClientLovFetch': _lastClientLovFetch?.toIso8601String() ?? 'Never',
+          'lastFollowupFetch': _lastFollowupDataFetch?.toIso8601String() ?? 'Never',
           'detectedCountry': _detectedCountryForCurrentBranch,
           'detectedPhoneCode': _detectedPhoneCodeForCurrentBranch,
           'isDetectingCountry': _isDetectingCountry,
@@ -2653,14 +3032,17 @@ class DataService extends ChangeNotifier {
         'cacheInfo': {
           'callDataCached': false,
           'clientLovCached': false,
+          'followupDataCached': false,
           'countryDetectionCached': false,
           'phoneCodeDetectionCached': false,
           'cacheEntries': 0,
           'clientLovEntries': 0,
+          'followupEntries': 0,
           'countryDetectionEntries': 0,
           'phoneCodeCacheEntries': 0,
           'lastCallFetch': 'Never',
           'lastClientLovFetch': 'Never',
+          'lastFollowupFetch': 'Never',
           'detectedCountry': null,
           'detectedPhoneCode': null,
           'isDetectingCountry': false,
@@ -2675,12 +3057,13 @@ class DataService extends ChangeNotifier {
     debugPrint('🗑️  DataService disposed');
     _clearCallCache();
     _clearClientLovCache();
+    _clearFollowupCache();
     clearCountryDetectionCache();
     super.dispose();
   }
 }
 
-/// *** UPDATED: Extensions for DataService with 100% API-based support ***
+/// *** UPDATED: Extensions for DataService with enhanced followup support ***
 extension DataServiceExtensions on DataService {
   Future<String> getCurrentWeekSummary() async {
     try {
@@ -2719,7 +3102,57 @@ extension DataServiceExtensions on DataService {
     }
   }
 
-  /// *** UPDATED: Get user location summary with 100% API-based phone code info ***
+  /// *** NEW: Get followup reminder summary ***
+  Future<String> getFollowupReminderSummary() async {
+    try {
+      final stats = await getFollowupStats();
+      final overdue = stats['overdue'] as int? ?? 0;
+      final today = stats['today'] as int? ?? 0;
+      
+      if (overdue > 0 && today > 0) {
+        return '$overdue overdue, $today due today';
+      } else if (overdue > 0) {
+        return '$overdue overdue follow-up${overdue > 1 ? 's' : ''}';
+      } else if (today > 0) {
+        return '$today due today';
+      } else {
+        return 'All caught up!';
+      }
+    } catch (e) {
+      return 'Unable to load followup summary';
+    }
+  }
+
+  /// *** NEW: Get next followup due ***
+  Future<Map<String, dynamic>?> getNextFollowupDue() async {
+    try {
+      final upcoming = await getUpcomingFollowups(days: 30);
+      if (upcoming.isNotEmpty) {
+        final next = upcoming.first;
+        return {
+          'client': next['clientName'],
+          'date': next['originalDate'],
+          'activity': next['activity'],
+          'daysUntil': getDaysUntilDate(next['date']),
+        };
+      }
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /// *** NEW: Check if there are urgent followups requiring immediate attention ***
+  Future<bool> hasUrgentFollowups() async {
+    try {
+      final stats = await getFollowupStats();
+      final urgentCount = stats['urgentCount'] as int? ?? 0;
+      return urgentCount > 0;
+    } catch (e) {
+      return false;
+    }
+  }
+
   String getUserLocationSummary() {
     final parts = <String>[];
     
@@ -2934,7 +3367,7 @@ extension DataServiceExtensions on DataService {
     return recommendations;
   }
 
-  /// *** UPDATED: Get comprehensive location info with 100% API-based detection ***
+  /// *** UPDATED: Get comprehensive location info with followup integration ***
   Map<String, dynamic> getComprehensiveLocationInfo() {
     return {
       'branch': {
@@ -2991,6 +3424,23 @@ extension DataServiceExtensions on DataService {
   /// *** NEW: Check if phone code cache is available ***
   bool hasPhoneCodeCache() {
     return phoneCodeCacheSize > 0;
+  }
+
+  /// *** NEW: Check if followup cache is available ***
+  bool hasFollowupCache() {
+    return _followupDataCache != null && _followupDataCache!.isNotEmpty;
+  }
+
+  /// *** NEW: Get followup cache statistics ***
+  Map<String, dynamic> getFollowupCacheStats() {
+    return {
+      'totalEntries': _followupDataCache?.length ?? 0,
+      'lastFetch': _lastFollowupDataFetch?.toIso8601String() ?? 'Never',
+      'isValid': _isFollowupCacheValid(),
+      'cacheEnabled': true,
+      'cacheDuration': '5 minutes',
+      'hasData': _followupDataCache != null && _followupDataCache!.isNotEmpty,
+    };
   }
 
   /// *** UPDATED: Get phone code cache statistics with API info ***
@@ -3092,166 +3542,4 @@ extension DataServiceExtensions on DataService {
       };
     }
   }
-
-  /// *** NEW: Get API health status ***
-  Future<Map<String, dynamic>> getApiHealthStatus() async {
-    final healthStatus = <String, dynamic>{
-      'nominatim': {'status': 'unknown', 'responseTime': null},
-      'restCountries': {'status': 'unknown', 'responseTime': null},
-      'overall': 'checking',
-    };
-
-    try {
-      // Test Nominatim API
-      final nominatimStart = DateTime.now();
-      try {
-        final response = await http.get(
-          Uri.parse('https://nominatim.openstreetmap.org/search?q=Dubai&format=json&limit=1'),
-          headers: {
-            'Accept': 'application/json',
-            'User-Agent': 'FresaSalesApp/1.0',
-          },
-        ).timeout(const Duration(seconds: 5));
-        
-        final nominatimTime = DateTime.now().difference(nominatimStart).inMilliseconds;
-        
-        if (response.statusCode == 200) {
-          healthStatus['nominatim'] = {
-            'status': 'healthy',
-            'responseTime': nominatimTime,
-          };
-        } else {
-          healthStatus['nominatim'] = {
-            'status': 'error',
-            'responseTime': nominatimTime,
-            'statusCode': response.statusCode,
-          };
-        }
-      } catch (e) {
-        final nominatimTime = DateTime.now().difference(nominatimStart).inMilliseconds;
-        healthStatus['nominatim'] = {
-          'status': 'timeout',
-          'responseTime': nominatimTime,
-          'error': e.toString(),
-        };
-      }
-
-      // Test REST Countries API
-      final restCountriesStart = DateTime.now();
-      try {
-        final response = await http.get(
-          Uri.parse('https://restcountries.com/v3.1/name/india?fields=idd'),
-          headers: {'Accept': 'application/json'},
-        ).timeout(const Duration(seconds: 5));
-        
-        final restCountriesTime = DateTime.now().difference(restCountriesStart).inMilliseconds;
-        
-        if (response.statusCode == 200) {
-          healthStatus['restCountries'] = {
-            'status': 'healthy',
-            'responseTime': restCountriesTime,
-          };
-        } else {
-          healthStatus['restCountries'] = {
-            'status': 'error',
-            'responseTime': restCountriesTime,
-            'statusCode': response.statusCode,
-          };
-        }
-      } catch (e) {
-        final restCountriesTime = DateTime.now().difference(restCountriesStart).inMilliseconds;
-        healthStatus['restCountries'] = {
-          'status': 'timeout',
-          'responseTime': restCountriesTime,
-          'error': e.toString(),
-        };
-      }
-
-      // Determine overall status
-      final nominatimHealthy = healthStatus['nominatim']['status'] == 'healthy';
-      final restCountriesHealthy = healthStatus['restCountries']['status'] == 'healthy';
-      
-      if (nominatimHealthy && restCountriesHealthy) {
-        healthStatus['overall'] = 'healthy';
-      } else if (nominatimHealthy || restCountriesHealthy) {
-        healthStatus['overall'] = 'partial';
-      } else {
-        healthStatus['overall'] = 'unhealthy';
-      }
-
-      healthStatus['timestamp'] = DateTime.now().toIso8601String();
-      healthStatus['detectionCapability'] = healthStatus['overall'] != 'unhealthy';
-
-      return healthStatus;
-
-    } catch (e) {
-      return {
-        'nominatim': {'status': 'error', 'error': e.toString()},
-        'restCountries': {'status': 'error', 'error': e.toString()},
-        'overall': 'unhealthy',
-        'timestamp': DateTime.now().toIso8601String(),
-        'detectionCapability': false,
-      };
-    }
-  }
-
-  /// *** NEW: Clear specific cache type ***
-  void clearSpecificCache(String cacheType) {
-    switch (cacheType.toLowerCase()) {
-      case 'country':
-      case 'countries':
-        clearCountryDetectionCache();
-        break;
-      case 'calls':
-        _clearCallCache();
-        break;
-      case 'clients':
-      case 'client_lov':
-        _clearClientLovCache();
-        break;
-      case 'all':
-        clearCache();
-        break;
-      default:
-        debugPrint('⚠️  Unknown cache type: $cacheType');
-    }
-  }
-
-  /// *** NEW: Export detection data for debugging ***
-  Map<String, dynamic> exportDetectionData() {
-    return {
-      'branchInfo': {
-        'name': branchName,
-        'city': branchCity,
-        'state': branchState,
-        'explicitCountry': branchCountry,
-      },
-      'detectionCache': {
-        'countries': branchCountryCache,
-        'phoneCodes': countryToPhoneCodeCache,
-        'cacheSize': {
-          'countries': branchCountryCacheSize,
-          'phoneCodes': phoneCodeCacheSize,
-        },
-      },
-      'currentDetection': {
-        'country': detectedBranchCountry,
-        'phoneCode': detectedBranchPhoneCode,
-        'isDetecting': isDetectingCountry,
-      },
-      'effective': {
-        'country': getEffectiveCountry(),
-        'phoneCode': getEffectivePhoneCode(),
-        'countrySource': _getCountrySource(),
-        'phoneCodeSource': _getPhoneCodeSource(),
-      },
-      'metadata': {
-        'apiBasedDetection': true,
-        'noHardcodedCities': true,
-        'detectionMethod': '100% API-Based',
-        'timestamp': DateTime.now().toIso8601String(),
-      },
-    };
-  }
 }
-

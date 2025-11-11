@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.example.sales_app">
+    package="com.fresatechnologies.salesapp">
 
     <!-- Permissions -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
@@ -10,9 +10,9 @@
     <uses-permission android:name="android.permission.CAMERA"/>
 
     <application
-        android:label="sales_app"
+        android:label="Fresa Sales"
         android:icon="@mipmap/ic_launcher"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="false">
 
         <activity
             android:name=".MainActivity"
@@ -33,6 +33,8 @@
             </intent-filter>
         </activity>
 
+        <!-- UNCOMMENTED: You must create and implement the native LocationService.kt file
+             for this service to work as intended for background location tracking. -->
         <service
             android:name=".LocationService"
             android:foregroundServiceType="location"

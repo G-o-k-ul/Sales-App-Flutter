@@ -121,6 +121,7 @@ class _OutstandingsListPageState extends State<OutstandingsListPage>
       });
     });
   }
+
   String _formatAmountWithCurrency(double value, String currency) {
     String formattedAmount = currencyFormatter.format(value);
     return '$currency $formattedAmount';
@@ -320,44 +321,112 @@ class _OutstandingsListPageState extends State<OutstandingsListPage>
                               var item = filteredOutstandings[index];
                               double amount = item['amount'] ?? 0;
                               String currency = item['currency'] ?? 'USD';
+                              String clientName = item['client'] ?? 'N/A';
                               
                               return Card(
-                                color: Colors.white, 
+                                color: Colors.white,
                                 elevation: 2,
                                 margin: const EdgeInsets.symmetric(vertical: 6),
-                                child: ListTile(
-                                  title: Text(item['client'] ?? 'N/A',
-                                      style: TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 14,
-                                          color: Color(0xFF212121))), 
-                                  subtitle: Column(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12.0),
+                                  child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      const SizedBox(height: 4),
-                                      Text('Outstanding: ${_formatAmountWithCurrency(amount, currency)}',
-                                          style: TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.bold,
-                                              color: getAmountColor(amount))),
-                                      if ((item['refId'] ?? '').isNotEmpty) ...[
-                                        const SizedBox(height: 2),
-                                        Text('Ref ID: ${item['refId']}',
-                                            style: TextStyle(fontSize: 12, color: Color(0xFF757575))), 
-                                      ],
-                                      if ((item['status'] ?? '').isNotEmpty) ...[
-                                        const SizedBox(height: 2),
-                                        Text('Status: ${item['status']}',
-                                            style: TextStyle(fontSize: 12, color: Color(0xFF757575))), 
-                                      ],
-                                      if ((item['dueDate'] ?? '').isNotEmpty) ...[
-                                        const SizedBox(height: 2),
-                                        Text('Due Date: ${item['dueDate']}',
-                                            style: TextStyle(fontSize: 12, color: Color(0xFF757575))), 
+                                      // First row: Client name and amount
+                                      Row(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          // Client name (flexible to wrap)
+                                          Expanded(
+                                            flex: 3,
+                                            child: Text(
+                                              clientName,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 14,
+                                                color: Color(0xFF212121),
+                                              ),
+                                              maxLines: null, // Allow text to wrap
+                                              overflow: TextOverflow.visible,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          // Amount and currency (always on same line)
+                                          Expanded(
+                                            flex: 2,
+                                            child: Row(
+                                              mainAxisAlignment: MainAxisAlignment.end,
+                                              children: [
+                                                Flexible(
+                                                  child: Text(
+                                                    currencyFormatter.format(amount),
+                                                    style: const TextStyle(
+                                                      fontSize: 14,
+                                                      fontWeight: FontWeight.bold,
+                                                      color: Colors.red, // Red color for amount
+                                                    ),
+                                                    textAlign: TextAlign.right,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 4),
+                                                Text(
+                                                  currency,
+                                                  style: const TextStyle(
+                                                    fontSize: 14,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: Colors.red, // Red color for currency
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      
+                                      // Additional information
+                                      if ((item['refId'] ?? '').isNotEmpty ||
+                                          (item['status'] ?? '').isNotEmpty ||
+                                          (item['dueDate'] ?? '').isNotEmpty) ...[
+                                        const SizedBox(height: 8),
+                                        
+                                        // Reference ID
+                                        if ((item['refId'] ?? '').isNotEmpty)
+                                          Padding(
+                                            padding: const EdgeInsets.only(bottom: 2),
+                                            child: Text(
+                                              'Ref ID: ${item['refId']}',
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                color: Color(0xFF757575),
+                                              ),
+                                            ),
+                                          ),
+                                        
+                                        // Status
+                                        if ((item['status'] ?? '').isNotEmpty)
+                                          Padding(
+                                            padding: const EdgeInsets.only(bottom: 2),
+                                            child: Text(
+                                              'Status: ${item['status']}',
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                color: Color(0xFF757575),
+                                              ),
+                                            ),
+                                          ),
+                                        
+                                        // Due Date
+                                        if ((item['dueDate'] ?? '').isNotEmpty)
+                                          Text(
+                                            'Due Date: ${item['dueDate']}',
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: Color(0xFF757575),
+                                            ),
+                                          ),
                                       ],
                                     ],
                                   ),
-                                  
                                 ),
                               );
                             },

@@ -332,9 +332,9 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
                         FadeTransition(
                           opacity: _logoAnimation,
                           child: Text(
-                            'FRESA SALES APP',
+                            'FRESA SALES',
                             style: TextStyle(
-                              fontSize: isTablet ? width * 0.035 : width * 0.045,
+                              fontSize: isTablet ? width * 0.040 : width * 0.050,
                               fontWeight: FontWeight.bold,
                               color: AppColors.primary,
                               letterSpacing: 1.0,

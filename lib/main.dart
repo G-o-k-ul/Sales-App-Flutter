@@ -15,7 +15,7 @@ import 'pages/followup_list_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
+
   // *** ENHANCED: Environment Loading with Better Error Handling ***
   try {
     await dotenv.load(fileName: "assets/.env");
@@ -456,7 +456,7 @@ class MyApp extends StatelessWidget {
     );
   }
 
-  // *** ENHANCED: Route Building with Better Error Handling ***
+  // *** CORRECTED: Route Building with proper context usage ***
   Map<String, WidgetBuilder> _buildRoutes() {
     return {
       '/': (context) => const LogoPage(),
@@ -464,6 +464,7 @@ class MyApp extends StatelessWidget {
       '/dashboard': (context) => const DashboardPage(),
       '/clientList': (context) {
         try {
+          // CORRECT: 'context' is the one provided by the builder function.
           final dataService = Provider.of<DataService>(context, listen: false);
           return ClientListPage(dataService: dataService);
         } catch (e) {
@@ -473,6 +474,7 @@ class MyApp extends StatelessWidget {
       },
       '/callList': (context) {
         try {
+          // CORRECT: 'context' is the one provided by the builder function.
           final dataService = Provider.of<DataService>(context, listen: false);
           return CallListPage(dataService: dataService);
         } catch (e) {
@@ -482,6 +484,7 @@ class MyApp extends StatelessWidget {
       },
       '/callEntry': (context) {
         try {
+          // CORRECT: 'context' is the one provided by the builder function.
           final dataService = Provider.of<DataService>(context, listen: false);
           debugPrint('🔗 Creating CallEntryPage with DataService');
           return CallEntryPage(dataService: dataService);
@@ -492,6 +495,7 @@ class MyApp extends StatelessWidget {
       },
       '/clientCreate': (context) {
         try {
+          // CORRECT: 'context' is the one provided by the builder function.
           final dataService = Provider.of<DataService>(context, listen: false);
           return ClientCreatePage(dataService: dataService);
         } catch (e) {
@@ -504,7 +508,7 @@ class MyApp extends StatelessWidget {
     };
   }
 
-  // *** ENHANCED: Dynamic Route Generation with Better Error Handling ***
+  // *** CORRECTED: Dynamic Route Generation with proper context usage ***
   Route<dynamic>? _onGenerateRoute(RouteSettings settings) {
     debugPrint('🔗 Generating dynamic route: ${settings.name}');
     debugPrint('   Route arguments: ${settings.arguments}');
@@ -514,12 +518,11 @@ class MyApp extends StatelessWidget {
         case '/callEntry':
           return MaterialPageRoute(
             builder: (context) {
+              // CORRECT: 'context' is the one provided by the builder function.
               final dataService = Provider.of<DataService>(context, listen: false);
               
-              // *** ENHANCED: Pre-validate DataService session ***
               if (!dataService.hasValidSession) {
                 debugPrint('⚠️  Warning: DataService session is invalid for CallEntry');
-                // Could redirect to login or show a warning
               }
               
               debugPrint('✅ CallEntry route generated successfully');
@@ -531,6 +534,7 @@ class MyApp extends StatelessWidget {
         case '/clientCreate':
           return MaterialPageRoute(
             builder: (context) {
+              // CORRECT: 'context' is the one provided by the builder function.
               final dataService = Provider.of<DataService>(context, listen: false);
               
               if (!dataService.hasValidSession) {
@@ -546,6 +550,7 @@ class MyApp extends StatelessWidget {
         case '/clientList':
           return MaterialPageRoute(
             builder: (context) {
+              // CORRECT: 'context' is the one provided by the builder function.
               final dataService = Provider.of<DataService>(context, listen: false);
               
               if (!dataService.hasValidSession) {
@@ -561,6 +566,7 @@ class MyApp extends StatelessWidget {
         case '/callList':
           return MaterialPageRoute(
             builder: (context) {
+              // CORRECT: 'context' is the one provided by the builder function.
               final dataService = Provider.of<DataService>(context, listen: false);
               
               if (!dataService.hasValidSession) {
@@ -581,7 +587,6 @@ class MyApp extends StatelessWidget {
       debugPrint('❌ Error generating route ${settings.name}: $e');
       debugPrint('Stack trace: $stackTrace');
       
-      // Return a fallback route with error information
       return MaterialPageRoute(
         builder: (context) => Scaffold(
           appBar: AppBar(

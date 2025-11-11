@@ -2,10 +2,13 @@ name: sales_app
 description: "A new Flutter project."
 publish_to: 'none'
 
-version: 1.0.0+1
+# CORRECTED: Incremented version for a new release.
+# The build number (+1) is incremented to +2 for the new Play Store upload.
+# The version name is patched from 1.0.0 to 1.0.1.
+version: 1.0.1+2
 
 environment:
-  sdk: ^3.9.2
+  sdk: '>=3.9.2 <4.0.0'
 
 dependencies:
   flutter:

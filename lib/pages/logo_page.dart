@@ -85,7 +85,7 @@ class _LogoPageState extends State<LogoPage> with SingleTickerProviderStateMixin
                           ),
                           SizedBox(height: height * 0.04),
                           Text(
-                            'FRESA SALES APP',
+                            'FRESA SALES',
                             style: TextStyle(
                               fontSize: width * 0.07,
                               fontWeight: FontWeight.bold,

@@ -5,7 +5,7 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>$(DEVELOPMENT_LANGUAGE)</string>
     <key>CFBundleDisplayName</key>
-    <string>Sales App</string>
+    <string>Fresa Sales</string>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key>
@@ -48,9 +48,13 @@
 
     <!-- Location permissions -->
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>We need your location to log call entries</string>
+    <string>This app uses your location to automatically tag call entries with the correct address, saving you time and ensuring accurate record-keeping.</string>
     <key>NSLocationAlwaysUsageDescription</key>
-    <string>We need your location to log call entries</string>
+    <string>To ensure your sales routes and call logs are accurate even when the app is in the background, we need access to your location. This helps in automatically creating activity logs for you.</string>
+    
+    <!-- CORRECTED: Added Camera Usage Description -->
+    <key>NSCameraUsageDescription</key>
+    <string>This app needs access to the camera to allow you to capture and attach images to sales records or client profiles.</string>
 
 </dict>
 </plist>

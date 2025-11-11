@@ -15,7 +15,7 @@ if (keystorePropertiesFile.exists()) {
 }
 
 android {
-    namespace = "com.example.sales_app" // <-- Change if needed
+    namespace = "com.fresatechnologies.salesapp"
     compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
@@ -29,9 +29,9 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.sales_app"
+        applicationId = "com.fresatechnologies.salesapp"
         minSdk = flutter.minSdkVersion
-        targetSdk = 36
+        targetSdk = 34
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         multiDexEnabled = true
@@ -53,8 +53,8 @@ android {
     buildTypes {
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
         }
         getByName("debug") {
             isMinifyEnabled = false
@@ -72,4 +72,15 @@ configurations.all {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // —————————————— START: THIS LINE IS NOW FIXED ——————————————
+    // Replaced the variable "$kotlin_version" with a specific version "1.9.20"
+    implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.20")
+    // ——————————————— END: THIS LINE IS NOW FIXED ———————————————
+
+    // This line fixes the "Unresolved reference" error for location services
+    implementation("com.google.android.gms:play-services-location:21.3.0")
+}
+
 apply(plugin = "com.google.gms.google-services")

@@ -1,4 +1,4 @@
-package com.example.sales_app
+package com.fresatechnologies.salesapp
 
 import io.flutter.embedding.android.FlutterActivity
 

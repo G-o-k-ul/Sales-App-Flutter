@@ -250,7 +250,79 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
   String? detectedPhoneCode;
   bool isDetectingCountry = false;
 
-  final Map<String, String> countryToCodeMapping = {};
+  // List of available countries for dropdown selection
+  final Map<String, String> availableCountries = {
+    'India': '91',
+    'United Arab Emirates': '971',
+    'Saudi Arabia': '966',
+    'Qatar': '974',
+    'Kuwait': '965',
+    'Bahrain': '973',
+    'Oman': '968',
+    'United States': '1',
+    'United Kingdom': '44',
+    'Canada': '1',
+    'Australia': '61',
+    'Singapore': '65',
+    'Malaysia': '60',
+    'Thailand': '66',
+    'Philippines': '63',
+    'Indonesia': '62',
+    'China': '86',
+    'Japan': '81',
+    'South Korea': '82',
+    'Pakistan': '92',
+    'Bangladesh': '880',
+    'Sri Lanka': '94',
+    'Nepal': '977',
+    'Myanmar': '95',
+    'Vietnam': '84',
+    'Egypt': '20',
+    'Turkey': '90',
+    'Brazil': '55',
+    'Mexico': '52',
+    'Argentina': '54',
+    'South Africa': '27',
+    'Nigeria': '234',
+    'Kenya': '254',
+    'Morocco': '212',
+    'Germany': '49',
+    'France': '33',
+    'Italy': '39',
+    'Spain': '34',
+    'Netherlands': '31',
+    'Belgium': '32',
+    'Switzerland': '41',
+    'Austria': '43',
+    'Sweden': '46',
+    'Norway': '47',
+    'Denmark': '45',
+    'Finland': '358',
+    'Poland': '48',
+    'Czech Republic': '420',
+    'Hungary': '36',
+    'Portugal': '351',
+    'Greece': '30',
+    'Israel': '972',
+    'Jordan': '962',
+    'Lebanon': '961',
+    'Cyprus': '357',
+    'Russia': '7',
+    'Ukraine': '380',
+    'Romania': '40',
+    'Bulgaria': '359',
+    'Serbia': '381',
+    'Croatia': '385',
+    'Slovenia': '386',
+    'Slovakia': '421',
+    'Estonia': '372',
+    'Latvia': '371',
+    'Lithuania': '370',
+    'Ireland': '353',
+    'Iceland': '354',
+    'Luxembourg': '352',
+    'Malta': '356',
+  };
 
   String _getIsoCodeForIntlField(String countryName) {
     const Map<String, String> countryToIsoMapping = {
@@ -291,6 +363,40 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
       'Nigeria': 'NG',
       'Kenya': 'KE',
       'Morocco': 'MA',
+      'Italy': 'IT',
+      'Spain': 'ES',
+      'Netherlands': 'NL',
+      'Belgium': 'BE',
+      'Switzerland': 'CH',
+      'Austria': 'AT',
+      'Sweden': 'SE',
+      'Norway': 'NO',
+      'Denmark': 'DK',
+      'Finland': 'FI',
+      'Poland': 'PL',
+      'Czech Republic': 'CZ',
+      'Hungary': 'HU',
+      'Portugal': 'PT',
+      'Greece': 'GR',
+      'Israel': 'IL',
+      'Jordan': 'JO',
+      'Lebanon': 'LB',
+      'Cyprus': 'CY',
+      'Russia': 'RU',
+      'Ukraine': 'UA',
+      'Romania': 'RO',
+      'Bulgaria': 'BG',
+      'Serbia': 'RS',
+      'Croatia': 'HR',
+      'Slovenia': 'SI',
+      'Slovakia': 'SK',
+      'Estonia': 'EE',
+      'Latvia': 'LV',
+      'Lithuania': 'LT',
+      'Ireland': 'IE',
+      'Iceland': 'IS',
+      'Luxembourg': 'LU',
+      'Malta': 'MT',
     };
     
     return countryToIsoMapping[countryName] ?? 'IN';
@@ -310,9 +416,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
     "Phone": "",
     "Email": "",
     "Mobile": "",
-    "Port": "",
     "VAT_No": "",
-    "State_Code": "",
     "Remarks": ""
   };
   
@@ -330,9 +434,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
     'Phone': 'Phone',
     'Email': 'Email',
     'Mobile': 'Mobile',
-    'Port': 'Port',
     'VAT_No': 'VAT No',
-    'State_Code': 'State Code',
     'Remarks': 'Remarks',
     'GSTIN': 'GSTIN',
   };
@@ -359,14 +461,9 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
         detectedPhoneCode = countryInfo['phoneCode'];
         selectedCountryName = countryInfo['country'];
         selectedCountryCode = countryInfo['phoneCode']!;
-        
-        if (detectedCountry != null && detectedPhoneCode != null) {
-          countryToCodeMapping[detectedCountry!] = detectedPhoneCode!;
-        }
       } else {
         selectedCountryName = "India";
         selectedCountryCode = "91";
-        countryToCodeMapping["India"] = "91";
       }
       
       controllers["Country"]!.text = selectedCountryCode;
@@ -458,7 +555,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
   }
 
   void _handleCountrySelection(String newCountryName) {
-    final phoneCode = countryToCodeMapping[newCountryName] ?? '91';
+    final phoneCode = availableCountries[newCountryName] ?? '91';
     
     setState(() {
       selectedCountryName = newCountryName;
@@ -707,9 +804,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
       "Phone": fullPhoneNumber.trim(),
       "Email": controllers["Email"]!.text.trim().toLowerCase(),
       "Mobile": fullMobileNumber.trim(),
-      "Port": controllers["Port"]!.text.trim().toUpperCase(),
       "VAT_No": controllers["VAT_No"]!.text.trim().toUpperCase(),
-      "State_Code": controllers["State_Code"]!.text.trim().toUpperCase(),
       "GSTIN_Registered": gstRegistered ? "Y" : "N",
       "RCM_Applicable": rcmApplicable ? "Y" : "N",
       "Remarks": controllers["Remarks"]!.text.trim().toUpperCase(),
@@ -917,7 +1012,6 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
       'zip_code': 'Zip_Code',
       'gstin': 'GSTIN',
       'vat_no': 'VAT_No',
-      'state_code': 'State_Code',
     };
     return fieldMapping[serverField.toLowerCase()] ?? '';
   }
@@ -1007,13 +1101,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
     String? errorText = fieldErrors[key];
 
     if (key == "Country") {
-      List<String> availableCountries = [];
-      
-      if (countryToCodeMapping.isNotEmpty) {
-        availableCountries = countryToCodeMapping.keys.toList()..sort();
-      } else {
-        availableCountries = [selectedCountryName ?? 'India'];
-      }
+      List<String> countryList = availableCountries.keys.toList()..sort();
       
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
@@ -1023,7 +1111,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
             buildLabel(fieldLabels[key]!, mandatoryFields.contains(key)),
             const SizedBox(height: 6),
             DropdownButtonFormField<String>(
-              value: availableCountries.contains(selectedCountryName) ? selectedCountryName : null,
+              value: countryList.contains(selectedCountryName) ? selectedCountryName : null,
               decoration: _inputDecoration(
                 isError: hasError,
                 errorText: errorText,
@@ -1031,8 +1119,8 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
               ),
               style: const TextStyle(fontSize: 14, color: Color(0xFF212121)),
               dropdownColor: Colors.white,
-              items: availableCountries.map((String countryName) {
-                final phoneCode = countryToCodeMapping[countryName] ?? '91';
+              items: countryList.map((String countryName) {
+                final phoneCode = availableCountries[countryName] ?? '91';
                 return DropdownMenuItem<String>(
                   value: countryName,
                   child: Container(
@@ -1351,7 +1439,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
                           
                           const SizedBox(height: 20),
                           
-                          // Submit Button
+                          // Submit Button - removed "+" icon
                           Center(
                             child: ElevatedButton(
                               style: ElevatedButton.styleFrom(
@@ -1374,14 +1462,7 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
                                         color: Colors.white,
                                       ),
                                     )
-                                  : const Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.add_circle, size: 18),
-                                        SizedBox(width: 8),
-                                        Text('Save'),
-                                      ],
-                                    ),
+                                  : const Text('Save'),
                             ),
                           ),
                           
@@ -1414,3 +1495,5 @@ class _ClientCreatePageState extends State<ClientCreatePage> {
     );
   }
 }
+
+      
